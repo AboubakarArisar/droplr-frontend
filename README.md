@@ -23,7 +23,7 @@ A modern, location-based file sharing application built with React and Vite. Dro
 
 ### User Experience
 
-- **Modern UI/UX**: Beautiful gradient design with smooth animations
+- **Modern UI/UX**: Clean, responsive design with smooth animations
 - **Mobile Responsive**: Optimized for all device sizes
 - **Real-Time Updates**: Live file list updates and countdown timers
 - **Error Handling**: Comprehensive error messages and retry mechanisms

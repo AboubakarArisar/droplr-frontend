@@ -1,44 +1,63 @@
-import React, { useState, useEffect } from "react";
-import { useLocation } from "react-router-dom";
-import { config } from "../config";
+import React, { useCallback, useEffect, useState } from "react";
+import { Link, useLocation } from "react-router-dom";
 import toast, { Toaster } from "react-hot-toast";
-import { Header } from "../components/Header";
-import { Footer } from "../components/Footer";
+import { config } from "../config";
 
 const API_URL = config.apiUrl;
 const EXPIRY_TIME = config.expiryTime;
+const LOCATION_STORAGE_KEY = "droplr:last-location";
 
 export const Zone = () => {
   const [file, setFile] = useState(null);
   const [uploading, setUploading] = useState(false);
   const [progress, setProgress] = useState(0);
   const [nearbyFiles, setNearbyFiles] = useState([]);
+  const [nearbyTexts, setNearbyTexts] = useState([]);
   const [error, setError] = useState(null);
   const [loadingFiles, setLoadingFiles] = useState(false);
   const [downloadingFile, setDownloadingFile] = useState(null);
+  const [textContent, setTextContent] = useState("");
+  const [sharingText, setSharingText] = useState(false);
+  const [deletingText, setDeletingText] = useState(null);
   const [isDragging, setIsDragging] = useState(false);
   const [visibility, setVisibility] = useState("public");
   const [password, setPassword] = useState("");
   const [showPasswordPrompt, setShowPasswordPrompt] = useState(false);
   const [downloadTarget, setDownloadTarget] = useState(null);
   const [downloadPassword, setDownloadPassword] = useState("");
+  const [lastSyncedAt, setLastSyncedAt] = useState(null);
   const location = useLocation();
-  const { latitude, longitude, accuracy, method } = location.state || {};
 
-  useEffect(() => {
-    if (latitude && longitude) {
-      fetchNearbyFiles();
+  const restoredLocation = (() => {
+    try {
+      const saved = sessionStorage.getItem(LOCATION_STORAGE_KEY);
+      return saved ? JSON.parse(saved) : null;
+    } catch {
+      return null;
     }
-  }, [latitude, longitude]);
+  })();
+
+  const activeLocation = location.state || restoredLocation || {};
+  const { latitude, longitude, accuracy } = activeLocation;
 
   useEffect(() => {
     const timer = setInterval(() => {
       setNearbyFiles((prevFiles) =>
-        prevFiles.map((file) => ({
-          ...file,
+        prevFiles.map((currentFile) => ({
+          ...currentFile,
           remainingTime: Math.max(
             0,
-            EXPIRY_TIME - (Date.now() - new Date(file.createdAt).getTime())
+            EXPIRY_TIME - (Date.now() - new Date(currentFile.createdAt).getTime())
+          ),
+        }))
+      );
+
+      setNearbyTexts((prevTexts) =>
+        prevTexts.map((currentText) => ({
+          ...currentText,
+          remainingTime: Math.max(
+            0,
+            EXPIRY_TIME - (Date.now() - new Date(currentText.createdAt).getTime())
           ),
         }))
       );
@@ -52,32 +71,55 @@ export const Zone = () => {
 
     const minutes = Math.floor(remainingTime / 60000);
     const seconds = Math.floor((remainingTime % 60000) / 1000);
-
     return `${minutes}:${seconds.toString().padStart(2, "0")}`;
   };
 
-  const fetchNearbyFiles = async () => {
-    setLoadingFiles(true);
+  const formatDistance = (distance) => {
+    if (distance < 1000) return `${distance}m away`;
+    return `${(distance / 1000).toFixed(1)}km away`;
+  };
+
+  const formatSyncTime = (date) => {
+    if (!date) return "Not synced yet";
+
+    return `Updated ${date.toLocaleTimeString([], {
+      hour: "numeric",
+      minute: "2-digit",
+    })}`;
+  };
+
+  const fetchNearbyFiles = useCallback(async (silent = false) => {
+    if (!silent) {
+      setLoadingFiles(true);
+    }
+
     try {
       const url = new URL(`${API_URL}/files/nearby`);
       url.searchParams.append("latitude", latitude);
       url.searchParams.append("longitude", longitude);
+
       if (accuracy) {
         url.searchParams.append("accuracy", accuracy);
       }
 
       const response = await fetch(url);
       const data = await response.json();
+
       if (data.success) {
-        // Add remaining time to each file
-        const filesWithTime = data.data.map((file) => ({
-          ...file,
+        const filesWithTime = data.data.map((currentFile) => ({
+          ...currentFile,
           remainingTime: Math.max(
             0,
-            EXPIRY_TIME - (Date.now() - new Date(file.createdAt).getTime())
+            EXPIRY_TIME - (Date.now() - new Date(currentFile.createdAt).getTime())
           ),
         }));
+
         setNearbyFiles(filesWithTime);
+        setLastSyncedAt(new Date());
+
+        if (!silent) {
+          setError(null);
+        }
       } else {
         setError("Failed to fetch nearby files");
       }
@@ -85,38 +127,115 @@ export const Zone = () => {
       setError("Error fetching nearby files");
       console.error(err);
     } finally {
-      setLoadingFiles(false);
+      if (!silent) {
+        setLoadingFiles(false);
+      }
     }
-  };
+  }, [accuracy, latitude, longitude]);
+
+  const fetchNearbyTexts = useCallback(async (silent = false) => {
+    if (!silent) {
+      setLoadingFiles(true);
+    }
+
+    try {
+      const url = new URL(`${API_URL}/texts/nearby`);
+      url.searchParams.append("latitude", latitude);
+      url.searchParams.append("longitude", longitude);
+
+      if (accuracy) {
+        url.searchParams.append("accuracy", accuracy);
+      }
+
+      const response = await fetch(url);
+      const data = await response.json();
+
+      if (data.success) {
+        const textsWithTime = data.data.map((currentText) => ({
+          ...currentText,
+          remainingTime: Math.max(
+            0,
+            EXPIRY_TIME - (Date.now() - new Date(currentText.createdAt).getTime())
+          ),
+        }));
+
+        setNearbyTexts(textsWithTime);
+        setLastSyncedAt(new Date());
+
+        if (!silent) {
+          setError(null);
+        }
+      } else {
+        setError("Failed to fetch nearby text");
+      }
+    } catch (err) {
+      setError("Error fetching nearby text");
+      console.error(err);
+    } finally {
+      if (!silent) {
+        setLoadingFiles(false);
+      }
+    }
+  }, [accuracy, latitude, longitude]);
+
+  useEffect(() => {
+    if (latitude && longitude) {
+      fetchNearbyFiles();
+      fetchNearbyTexts();
+    }
+  }, [fetchNearbyFiles, fetchNearbyTexts, latitude, longitude]);
+
+  useEffect(() => {
+    if (!latitude || !longitude) return;
+
+    const refreshTimer = setInterval(() => {
+      fetchNearbyFiles(true);
+      fetchNearbyTexts(true);
+    }, 15000);
+
+    return () => clearInterval(refreshTimer);
+  }, [fetchNearbyFiles, fetchNearbyTexts, latitude, longitude]);
 
   const handleUpload = async () => {
     if (!file || !latitude || !longitude) return;
+
     if (file.size > 104857600) {
-      toast.error("File size exceeds upload smaller than 100MB");
+      toast.error("Please upload a file smaller than 100MB");
       return;
     }
+
+    if (visibility === "private" && password.trim().length < 4) {
+      toast.error("Private files need a password with at least 4 characters");
+      return;
+    }
+
     setUploading(true);
     setProgress(0);
     setError(null);
+
     const formData = new FormData();
     formData.append("file", file);
     formData.append("latitude", latitude);
     formData.append("longitude", longitude);
     formData.append("visibility", visibility);
+
     if (visibility === "private" && password) {
       formData.append("password", password);
     }
+
     try {
       const response = await fetch(`${API_URL}/files/upload`, {
         method: "POST",
         body: formData,
       });
       const data = await response.json();
+
       if (data.success) {
         setProgress(100);
         setFile(null);
         setPassword("");
         setVisibility("public");
+        toast.success("File dropped into the zone");
         fetchNearbyFiles();
       } else {
         setError(data.message || "Upload failed");
@@ -129,31 +248,97 @@ export const Zone = () => {
     }
   };
 
-  // Download handler for public/private
-  const handleDownload = async (file) => {
-    if (file.visibility === "private") {
-      setDownloadTarget(file);
+  const handleShareText = async () => {
+    const trimmedText = textContent.trim();
+
+    if (!trimmedText || !latitude || !longitude) return;
+
+    if (trimmedText.length > 10000) {
+      toast.error("Text must be 10,000 characters or fewer");
+      return;
+    }
+
+    setSharingText(true);
+    setError(null);
+
+    try {
+      const response = await fetch(`${API_URL}/texts`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          content: trimmedText,
+          latitude,
+          longitude,
+        }),
+      });
+      const data = await response.json();
+
+      if (data.success) {
+        setTextContent("");
+        toast.success("Text shared into the zone");
+        fetchNearbyTexts();
+      } else {
+        setError(data.message || "Text share failed");
+      }
+    } catch (err) {
+      setError("Error sharing text");
+      console.error(err);
+    } finally {
+      setSharingText(false);
+    }
+  };
+
+  const handleDeleteText = async (textId) => {
+    setDeletingText(textId);
+    setError(null);
+
+    try {
+      const response = await fetch(`${API_URL}/texts/${textId}`, {
+        method: "DELETE",
+      });
+      const data = await response.json();
+
+      if (data.success) {
+        setNearbyTexts((prevTexts) =>
+          prevTexts.filter((currentText) => currentText._id !== textId)
+        );
+        toast.success("Text deleted");
+      } else {
+        setError(data.message || "Text delete failed");
+      }
+    } catch (err) {
+      setError("Error deleting text");
+      console.error(err);
+    } finally {
+      setDeletingText(null);
+    }
+  };
+
+  const handleDownload = async (currentFile) => {
+    if (currentFile.visibility === "private") {
+      setDownloadTarget(currentFile);
       setShowPasswordPrompt(true);
       setDownloadPassword("");
       return;
     }
-    await directDownload(file.fileUrl, file.filename);
+
+    await directDownload(currentFile.fileUrl, currentFile.filename);
   };
 
-  // Direct download helper
   const directDownload = async (fileUrl, filename) => {
     try {
       setDownloadingFile(filename);
       const response = await fetch(fileUrl);
       const blob = await response.blob();
-      const url = window.URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = filename;
-      document.body.appendChild(a);
-      a.click();
-      window.URL.revokeObjectURL(url);
-      document.body.removeChild(a);
+      const objectUrl = window.URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+
+      anchor.href = objectUrl;
+      anchor.download = filename;
+      document.body.appendChild(anchor);
+      anchor.click();
+      window.URL.revokeObjectURL(objectUrl);
+      document.body.removeChild(anchor);
     } catch (err) {
       setError("Error downloading file");
       console.error(err);
@@ -162,12 +347,13 @@ export const Zone = () => {
     }
   };
 
-  // Handle password-protected download
   const handlePrivateDownload = async () => {
     if (!downloadTarget) return;
+
     setDownloadingFile(downloadTarget.filename);
     setShowPasswordPrompt(false);
     setError(null);
+
     try {
       const response = await fetch(
         `${API_URL}/files/download/${downloadTarget._id}`,
@@ -178,6 +364,7 @@ export const Zone = () => {
         }
       );
       const data = await response.json();
+
       if (data.success && data.data && data.data.fileUrl) {
         await directDownload(data.data.fileUrl, data.data.filename);
       } else {
@@ -207,6 +394,7 @@ export const Zone = () => {
     e.preventDefault();
     setIsDragging(false);
     const droppedFile = e.dataTransfer.files[0];
+
     if (droppedFile) {
       setFile(droppedFile);
     }
@@ -220,25 +408,19 @@ export const Zone = () => {
       jpeg: "M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z",
       png: "M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z",
       gif: "M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z",
-
       pdf: "M7 21h10a2 2 0 002-2V9.414a1 1 0 00-.293-.707l-5.414-5.414A1 1 0 0012.586 3H7a2 2 0 00-2 2v14a2 2 0 002 2z",
       doc: "M7 21h10a2 2 0 002-2V9.414a1 1 0 00-.293-.707l-5.414-5.414A1 1 0 0012.586 3H7a2 2 0 00-2 2v14a2 2 0 002 2z",
       docx: "M7 21h10a2 2 0 002-2V9.414a1 1 0 00-.293-.707l-5.414-5.414A1 1 0 0012.586 3H7a2 2 0 00-2 2v14a2 2 0 002 2z",
       txt: "M7 21h10a2 2 0 002-2V9.414a1 1 0 00-.293-.707l-5.414-5.414A1 1 0 0012.586 3H7a2 2 0 00-2 2v14a2 2 0 002 2z",
-
       mp3: "M9 19V6l12-3v13M9 19c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zm12-3c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zM9 10l12-3",
       wav: "M9 19V6l12-3v13M9 19c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zm12-3c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zM9 10l12-3",
-
       mp4: "M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z",
       mov: "M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z",
-
       zip: "M5 8h14M5 8a2 2 0 110-4h14a2 2 0 110 4M5 8v10a2 2 0 002 2h10a2 2 0 002-2V8m-9 4h4",
       rar: "M5 8h14M5 8a2 2 0 110-4h14a2 2 0 110 4M5 8v10a2 2 0 002 2h10a2 2 0 002-2V8m-9 4h4",
-
       js: "M10 20l4-16m4 4l4 4-4 4M6 16l-4-4 4-4",
       html: "M10 20l4-16m4 4l4 4-4 4M6 16l-4-4 4-4",
       css: "M10 20l4-16m4 4l4 4-4 4M6 16l-4-4 4-4",
-
       default:
         "M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z",
     };
@@ -246,29 +428,93 @@ export const Zone = () => {
     return iconMap[extension] || iconMap.default;
   };
 
+  if (!latitude || !longitude) {
+    return (
+      <div className='mx-auto flex min-h-[70vh] w-full max-w-3xl items-center px-6 py-14'>
+        <div className='glass-panel w-full rounded-2xl p-8 text-center md:p-12'>
+          <div className='mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-blue-50 text-blue-700'>
+            <svg
+              className='h-8 w-8'
+              fill='none'
+              stroke='currentColor'
+              viewBox='0 0 24 24'
+            >
+              <path
+                strokeLinecap='round'
+                strokeLinejoin='round'
+                strokeWidth='2'
+                d='M12 2C8.134 2 5 5.134 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.866-3.134-7-7-7zm0 9.5A2.5 2.5 0 1112 6a2.5 2.5 0 010 5.5z'
+              />
+            </svg>
+          </div>
+          <h1 className='mt-5 text-3xl font-black text-slate-900 md:text-4xl'>
+            Your drop zone needs a location
+          </h1>
+          <p className='mt-4 text-lg leading-8 text-slate-600'>
+            Open Droplr from the home screen first so we can detect or restore your last nearby-sharing position.
+          </p>
+          <Link
+            to='/'
+            className='mt-8 inline-flex rounded-xl bg-blue-600 px-6 py-4 font-semibold text-white shadow-sm transition hover:translate-y-[-1px] hover:bg-blue-700'
+          >
+            Go back home
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
   return (
-    <div className='min-h-screen bg-gray-50 flex flex-col'>
+    <div className='min-h-screen'>
       <Toaster />
-      <main className='flex-1 max-w-7xl mx-auto w-full px-4 py-12'>
-        <div className='grid grid-cols-1 lg:grid-cols-2 gap-10'>
-          <div className='bg-white border border-gray-100 rounded-2xl p-8 shadow-lg transition-all duration-300 hover:shadow-xl'>
-            <div className='flex items-center justify-between mb-6'>
-              <h2 className='text-2xl font-bold tracking-wide text-gray-900'>
-                Drop a File
+      <main className='mx-auto flex-1 max-w-7xl px-4 py-5 md:px-8 md:py-7'>
+        <div className='mb-5 rounded-2xl border border-[color:var(--line)] bg-white/85 px-4 py-3 shadow-sm md:px-5'>
+          <div className='flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between'>
+            <div className='min-w-0'>
+              <div className='flex flex-wrap items-center gap-3'>
+                <span className='inline-flex items-center gap-2 rounded-full bg-green-50 px-3 py-1.5 text-sm font-semibold text-green-700'>
+                  <span className='h-2.5 w-2.5 rounded-full bg-green-500' />
+                  Zone active
+                </span>
+                <h1 className='text-xl font-black tracking-tight text-slate-950 md:text-2xl'>
+                  Share nearby
+                </h1>
+              </div>
+              <p className='mt-2 text-sm leading-6 text-slate-600'>
+                Files and text refresh automatically, stay nearby, and expire after 20 minutes.
+              </p>
+            </div>
+
+            <div className='flex flex-wrap gap-2 text-xs font-semibold text-slate-600'>
+              <span className='rounded-full bg-slate-100 px-3 py-1.5'>
+                Public files download instantly
+              </span>
+              <span className='rounded-full bg-slate-100 px-3 py-1.5'>
+                Private files need a password
+              </span>
+              <span className='rounded-full bg-slate-100 px-3 py-1.5'>
+                Text can be deleted anytime
+              </span>
+            </div>
+          </div>
+        </div>
+
+        <div className='grid grid-cols-1 gap-6 lg:grid-cols-[0.95fr_1.05fr]'>
+          <div className='glass-panel rounded-2xl p-6 md:p-8'>
+            <div className='mb-6 flex items-center justify-between'>
+              <h2 className='text-2xl font-black tracking-tight text-slate-900'>
+                Drop a file
               </h2>
-              <div className='text-blue-500 text-sm'>
-                <div className='text-right'>
-                  <div className='font-medium'>
-                    Location: {latitude?.toFixed(4)}, {longitude?.toFixed(4)}
-                  </div>
-                </div>
+              <div className='rounded-full bg-blue-50 px-3 py-2 text-xs font-semibold uppercase tracking-[0.2em] text-blue-700'>
+                20 min live
               </div>
             </div>
+
             <div
-              className={`relative border-2 border-dashed rounded-xl p-8 transition-all duration-300 ${
+              className={`relative rounded-xl border-2 border-dashed p-8 transition-all duration-300 ${
                 isDragging
                   ? "border-blue-500 bg-blue-50"
-                  : "border-gray-200 hover:border-blue-400"
+                  : "border-blue-200 bg-white hover:border-blue-400"
               }`}
               onDragOver={handleDragOver}
               onDragLeave={handleDragLeave}
@@ -277,52 +523,12 @@ export const Zone = () => {
               <input
                 type='file'
                 onChange={(e) => setFile(e.target.files[0])}
-                className='absolute inset-0 w-full h-full opacity-0 cursor-pointer'
+                className='absolute inset-0 h-full w-full cursor-pointer opacity-0'
               />
               <div className='text-center'>
-                <svg
-                  className={`mx-auto h-12 w-12 mb-4 transition-colors duration-300 ${
-                    isDragging ? "text-blue-400" : "text-gray-400"
-                  }`}
-                  fill='none'
-                  stroke='currentColor'
-                  viewBox='0 0 24 24'
-                >
-                  <path
-                    strokeLinecap='round'
-                    strokeLinejoin='round'
-                    strokeWidth='2'
-                    d='M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12'
-                  />
-                </svg>
-                <p
-                  className={`text-lg font-medium mb-2 transition-colors duration-300 ${
-                    isDragging ? "text-blue-400" : "text-gray-500"
-                  }`}
-                >
-                  {file ? file.name : "Drag and drop your file here"}
-                </p>
-                <p className='text-sm text-gray-400'>or click to browse</p>
-              </div>
-            </div>
-
-            <div className='mt-4 flex flex-col gap-3'>
-              <label className='text-sm font-semibold text-gray-700 mb-1'>
-                Visibility
-              </label>
-              <div className='relative w-full'>
-                <select
-                  className='w-full border border-gray-300 rounded-lg px-3 py-2 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 transition-all shadow-sm appearance-none'
-                  value={visibility}
-                  onChange={(e) => setVisibility(e.target.value)}
-                  disabled={uploading}
-                >
-                  <option value='public'>Public</option>
-                  <option value='private'>Private</option>
-                </select>
-                <span className='absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none text-gray-400'>
+                <div className='mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-blue-600 text-white shadow-sm'>
                   <svg
-                    className='h-4 w-4'
+                    className='h-7 w-7'
                     fill='none'
                     stroke='currentColor'
                     viewBox='0 0 24 24'
@@ -331,70 +537,95 @@ export const Zone = () => {
                       strokeLinecap='round'
                       strokeLinejoin='round'
                       strokeWidth='2'
-                      d='M19 9l-7 7-7-7'
+                      d='M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12'
                     />
                   </svg>
-                </span>
+                </div>
+                <p className='text-lg font-bold text-slate-900'>
+                  {file ? file.name : "Drag a file into the zone"}
+                </p>
+                <p className='mt-2 text-sm text-slate-500'>
+                  or click to browse from your device
+                </p>
+                {file && (
+                  <p className='mt-4 text-sm font-semibold text-blue-700'>
+                    {(file.size / 1024 / 1024).toFixed(2)}MB selected
+                  </p>
+                )}
               </div>
+            </div>
+
+            <div className='mt-5 grid gap-4'>
+              <div className='grid gap-2'>
+                <label className='text-sm font-semibold text-slate-700'>
+                  Visibility
+                </label>
+                <select
+                  className='w-full rounded-xl border border-[color:var(--line)] bg-white px-4 py-3 shadow-sm outline-none transition focus:ring-2 focus:ring-blue-400'
+                  value={visibility}
+                  onChange={(e) => setVisibility(e.target.value)}
+                  disabled={uploading}
+                >
+                  <option value='public'>Public</option>
+                  <option value='private'>Private</option>
+                </select>
+              </div>
+
               {visibility === "private" && (
-                <div className='flex flex-col gap-1'>
-                  <label className='text-sm font-semibold text-gray-700 mb-1'>
+                <div className='grid gap-2'>
+                  <label className='text-sm font-semibold text-slate-700'>
                     Password
                   </label>
                   <input
                     type='password'
-                    className='w-full border border-gray-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500 transition-all shadow-sm'
+                    className='w-full rounded-xl border border-[color:var(--line)] bg-white px-4 py-3 shadow-sm outline-none transition focus:ring-2 focus:ring-blue-400'
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
-                    placeholder='Set a password'
+                    placeholder='At least 4 characters'
                     disabled={uploading}
                   />
                 </div>
               )}
             </div>
+
             {uploading && (
-              <div className='mt-6 space-y-3'>
-                <div className='text-center'>
-                  <div className='text-2xl font-bold text-blue-500 mb-2'>
-                    {progress}%
-                  </div>
-                  <div className='text-sm text-gray-400'>
-                    Uploading your file...
-                  </div>
+              <div className='mt-6 space-y-3 rounded-xl border border-blue-200 bg-blue-50 p-4'>
+                <div className='flex items-center justify-between text-sm'>
+                  <span className='font-semibold text-slate-800'>
+                    Uploading your file
+                  </span>
+                  <span className='font-bold text-blue-700'>{progress}%</span>
                 </div>
-                <div className='h-3 w-full bg-gray-100 rounded-full overflow-hidden'>
+                <div className='h-3 w-full overflow-hidden rounded-full bg-blue-100'>
                   <div
-                    className='h-full bg-gradient-to-r from-blue-500 to-blue-600 transition-all duration-300 ease-out rounded-full'
+                    className='h-full rounded-full bg-blue-600 transition-all duration-300 ease-out'
                     style={{ width: `${progress}%` }}
                   />
                 </div>
-                <div className='flex justify-between text-xs text-gray-400'>
-                  <span>0%</span>
-                  <span>50%</span>
-                  <span>100%</span>
-                </div>
               </div>
             )}
+
             {error && (
-              <div className='mt-4 p-3 bg-red-100 border border-red-200 rounded-lg'>
-                <p className='text-red-500 text-sm text-center'>{error}</p>
+              <div className='mt-4 rounded-2xl border border-red-200 bg-red-50 p-4'>
+                <p className='text-sm text-red-700'>{error}</p>
               </div>
             )}
+
             <button
               onClick={handleUpload}
               disabled={!file || uploading}
-              className={`mt-6 w-full py-3 px-4 rounded-lg font-medium transition-all duration-300 flex items-center justify-center space-x-2 ${
+              className={`mt-6 flex w-full items-center justify-center space-x-2 rounded-2xl px-4 py-4 font-semibold transition-all ${
                 uploading
-                  ? "bg-gray-200 cursor-wait"
+                  ? "cursor-wait bg-blue-200 text-blue-800"
                   : !file
-                  ? "bg-gray-200 cursor-not-allowed"
-                  : "bg-blue-600 hover:bg-blue-700 cursor-pointer text-white"
+                  ? "cursor-not-allowed bg-slate-200 text-slate-500"
+                  : "cursor-pointer bg-blue-600 text-white shadow-sm hover:translate-y-[-1px] hover:bg-blue-700"
               }`}
             >
               {uploading ? (
                 <>
                   <svg
-                    className='animate-spin h-5 w-5'
+                    className='h-5 w-5 animate-spin'
                     xmlns='http://www.w3.org/2000/svg'
                     fill='none'
                     viewBox='0 0 24 24'
@@ -430,76 +661,127 @@ export const Zone = () => {
                       d='M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4'
                     />
                   </svg>
-                  <span>Upload File</span>
+                  <span>Upload into zone</span>
                 </>
               )}
             </button>
-          </div>
-          <div className='bg-white border border-gray-100 rounded-2xl p-8 shadow-lg transition-all duration-300 hover:shadow-xl'>
-            <div className='flex items-center justify-between mb-6'>
-              <h2 className='text-2xl font-bold tracking-wide text-gray-900'>
-                Nearby Files
-              </h2>
-              <div className='flex items-center space-x-2'>
-                <span className='text-sm text-gray-400'>
-                  within{" "}
-                  {accuracy && accuracy > 100
-                    ? Math.min(500, 200 + accuracy)
-                    : 200}
-                  m
-                </span>
+
+            <div className='mt-8 border-t border-[color:var(--line)] pt-8'>
+              <div className='mb-4 flex items-center justify-between gap-3'>
+                <div>
+                  <h2 className='text-2xl font-black tracking-tight text-slate-900'>
+                    Share text
+                  </h2>
+                  <p className='mt-1 text-sm text-slate-500'>
+                    Paste notes, links, or quick messages for nearby users.
+                  </p>
+                </div>
+                <div className='rounded-full bg-slate-100 px-3 py-2 text-xs font-semibold uppercase tracking-[0.2em] text-slate-700'>
+                  20 min live
+                </div>
+              </div>
+
+              <textarea
+                className='min-h-36 w-full resize-y rounded-xl border border-[color:var(--line)] bg-white px-4 py-3 text-slate-800 shadow-sm outline-none transition placeholder:text-slate-400 focus:ring-2 focus:ring-blue-400'
+                value={textContent}
+                onChange={(e) => setTextContent(e.target.value)}
+                placeholder='Type or paste text to share nearby'
+                disabled={sharingText}
+                maxLength={10000}
+              />
+              <div className='mt-3 flex items-center justify-between gap-3 text-xs text-slate-500'>
+                <span>{textContent.trim().length} / 10000 characters</span>
                 <button
-                  onClick={fetchNearbyFiles}
-                  disabled={loadingFiles}
-                  className={`p-2 rounded-lg transition-colors ${
-                    loadingFiles
-                      ? "text-gray-400 cursor-wait"
-                      : "text-blue-500 hover:text-blue-600 cursor-pointer"
+                  onClick={handleShareText}
+                  disabled={!textContent.trim() || sharingText}
+                  className={`rounded-xl px-4 py-3 text-sm font-semibold transition-all ${
+                    sharingText
+                      ? "cursor-wait bg-slate-200 text-slate-500"
+                      : !textContent.trim()
+                      ? "cursor-not-allowed bg-slate-200 text-slate-500"
+                      : "bg-slate-900 text-white shadow-sm hover:translate-y-[-1px] hover:bg-slate-800"
                   }`}
                 >
-                  {loadingFiles ? (
-                    <svg
-                      className='animate-spin h-5 w-5'
-                      xmlns='http://www.w3.org/2000/svg'
-                      fill='none'
-                      viewBox='0 0 24 24'
-                    >
-                      <circle
-                        className='opacity-25'
-                        cx='12'
-                        cy='12'
-                        r='10'
-                        stroke='currentColor'
-                        strokeWidth='4'
-                      ></circle>
-                      <path
-                        className='opacity-75'
-                        fill='currentColor'
-                        d='M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z'
-                      ></path>
-                    </svg>
-                  ) : (
-                    <svg
-                      className='h-5 w-5'
-                      fill='none'
-                      stroke='currentColor'
-                      viewBox='0 0 24 24'
-                    >
-                      <path
-                        strokeLinecap='round'
-                        strokeLinejoin='round'
-                        strokeWidth='2'
-                        d='M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15'
-                      />
-                    </svg>
-                  )}
+                  {sharingText ? "Sharing..." : "Share text"}
                 </button>
               </div>
             </div>
+          </div>
+
+          <div className='glass-panel rounded-2xl p-6 md:p-8'>
+            <div className='mb-6 flex flex-wrap items-center justify-between gap-4'>
+              <div>
+                <h2 className='text-2xl font-black tracking-tight text-slate-900'>
+                  Nearby shares
+                </h2>
+                <p className='mt-1 text-sm text-slate-500'>
+                  {formatSyncTime(lastSyncedAt)}
+                </p>
+              </div>
+              <div className='flex items-center gap-2'>
+                <button
+                  onClick={() => {
+                    fetchNearbyFiles();
+                    fetchNearbyTexts();
+                  }}
+                  disabled={loadingFiles}
+                  className={`rounded-2xl px-4 py-3 text-sm font-semibold transition ${
+                    loadingFiles
+                      ? "cursor-wait bg-slate-200 text-slate-500"
+                      : "bg-slate-900 text-white hover:bg-slate-800"
+                  }`}
+                >
+                  {loadingFiles ? "Refreshing..." : "Refresh"}
+                </button>
+              </div>
+            </div>
+
+            {nearbyTexts.length > 0 && (
+              <div className='mb-6 space-y-4'>
+                {nearbyTexts.map((currentText) => (
+                  <div
+                    key={currentText._id}
+                    className='rounded-xl border border-[color:var(--line)] bg-white p-5 shadow-sm transition-all duration-300 hover:border-blue-200 hover:shadow-md'
+                  >
+                    <div className='flex flex-col gap-4 md:flex-row md:items-start md:justify-between'>
+                      <div className='min-w-0 flex-1'>
+                        <div className='mb-3 flex flex-wrap items-center gap-2 text-sm'>
+                          <span className='rounded-full bg-blue-50 px-3 py-1 font-semibold text-blue-700'>
+                            Text
+                          </span>
+                          <span className='rounded-full bg-slate-100 px-3 py-1 font-semibold text-slate-700'>
+                            {formatRemainingTime(currentText.remainingTime)}
+                          </span>
+                          <span className='rounded-full bg-slate-100 px-3 py-1 text-slate-600'>
+                            {formatDistance(currentText.distance)}
+                          </span>
+                        </div>
+                        <p className='whitespace-pre-wrap break-words text-sm leading-6 text-slate-700'>
+                          {currentText.content}
+                        </p>
+                      </div>
+
+                      <button
+                        onClick={() => handleDeleteText(currentText._id)}
+                        disabled={deletingText === currentText._id}
+                        className={`inline-flex items-center justify-center rounded-2xl px-4 py-3 text-sm font-semibold transition-all ${
+                          deletingText === currentText._id
+                            ? "cursor-wait bg-slate-200 text-slate-500"
+                            : "bg-red-50 text-red-700 hover:bg-red-100"
+                        }`}
+                      >
+                        {deletingText === currentText._id ? "Deleting..." : "Delete"}
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+
             {loadingFiles ? (
-              <div className='flex justify-center items-center py-12'>
+              <div className='flex items-center justify-center py-12'>
                 <svg
-                  className='animate-spin h-8 w-8 text-blue-400'
+                  className='h-8 w-8 animate-spin text-blue-600'
                   xmlns='http://www.w3.org/2000/svg'
                   fill='none'
                   viewBox='0 0 24 24'
@@ -519,35 +801,42 @@ export const Zone = () => {
                   ></path>
                 </svg>
               </div>
-            ) : nearbyFiles.length === 0 ? (
-              <div className='text-center py-12'>
-                <svg
-                  className='mx-auto h-12 w-12 text-gray-300 mb-4'
-                  fill='none'
-                  stroke='currentColor'
-                  viewBox='0 0 24 24'
-                >
-                  <path
-                    strokeLinecap='round'
-                    strokeLinejoin='round'
-                    strokeWidth='2'
-                    d='M20 13V6a2 2 0 00-2-2H6a2 2 0 00-2 2v7m16 0v5a2 2 0 01-2 2H6a2 2 0 01-2-2v-5m16 0h-2.586a1 1 0 00-.707.293l-2.414 2.414a1 1 0 01-.707.293h-3.172a1 1 0 01-.707-.293l-2.414-2.414A1 1 0 006.586 13H4'
-                  />
-                </svg>
-                <p className='text-gray-400'>No files found nearby.</p>
-              </div>
-            ) : (
-              <div className='space-y-4 max-h-[600px] overflow-y-auto pr-2 custom-scrollbar'>
-                {nearbyFiles.map((file, idx) => (
-                  <div
-                    key={idx}
-                    className='group bg-gray-50 rounded-xl border border-gray-100 p-4 transition-all duration-300 hover:border-blue-500/50 hover:shadow-lg hover:shadow-blue-500/10'
+            ) : nearbyFiles.length === 0 && nearbyTexts.length === 0 ? (
+              <div className='rounded-2xl border border-dashed border-blue-200 bg-white px-6 py-14 text-center'>
+                <div className='mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-blue-50 text-blue-700'>
+                  <svg
+                    className='h-7 w-7'
+                    fill='none'
+                    stroke='currentColor'
+                    viewBox='0 0 24 24'
                   >
-                    <div className='flex items-center justify-between'>
-                      <div className='flex items-center space-x-3'>
-                        <div className='p-2 bg-blue-100 rounded-lg relative'>
+                    <path
+                      strokeLinecap='round'
+                      strokeLinejoin='round'
+                      strokeWidth='2'
+                      d='M20 13V6a2 2 0 00-2-2H6a2 2 0 00-2 2v7m16 0v5a2 2 0 01-2 2H6a2 2 0 01-2-2v-5m16 0h-2.586a1 1 0 00-.707.293l-2.414 2.414a1 1 0 01-.707.293h-3.172a1 1 0 01-.707-.293l-2.414-2.414A1 1 0 006.586 13H4'
+                    />
+                  </svg>
+                </div>
+                <p className='mt-4 text-xl font-bold text-slate-900'>
+                  No shares in this zone yet
+                </p>
+                <p className='mt-3 text-slate-500'>
+                  Drop the first file, share text, or wait for someone nearby.
+                </p>
+              </div>
+            ) : nearbyFiles.length > 0 ? (
+              <div className='space-y-4 max-h-[720px] overflow-y-auto pr-2 custom-scrollbar'>
+                {nearbyFiles.map((currentFile) => (
+                  <div
+                    key={currentFile._id}
+                    className='group rounded-xl border border-[color:var(--line)] bg-white p-5 shadow-sm transition-all duration-300 hover:border-blue-200 hover:shadow-md'
+                  >
+                    <div className='flex flex-col gap-4 md:flex-row md:items-center md:justify-between'>
+                      <div className='flex items-start gap-4'>
+                        <div className='relative rounded-xl bg-blue-50 p-3 text-blue-700'>
                           <svg
-                            className='h-6 w-6 text-blue-500'
+                            className='h-6 w-6'
                             fill='none'
                             stroke='currentColor'
                             viewBox='0 0 24 24'
@@ -556,236 +845,148 @@ export const Zone = () => {
                               strokeLinecap='round'
                               strokeLinejoin='round'
                               strokeWidth='2'
-                              d={getFileIcon(file.filename)}
+                              d={getFileIcon(currentFile.filename)}
                             />
                           </svg>
-                          {file.visibility === "private" && (
-                            <span className='absolute -top-2 -right-2 bg-white rounded-full p-1 shadow'>
-                              <svg
-                                className='h-4 w-4 text-blue-600'
-                                fill='none'
-                                stroke='currentColor'
-                                viewBox='0 0 24 24'
-                              >
-                                <path
-                                  strokeLinecap='round'
-                                  strokeLinejoin='round'
-                                  strokeWidth='2'
-                                  d='M12 17a2 2 0 002-2v-2a2 2 0 00-4 0v2a2 2 0 002 2zm6-2V9a6 6 0 10-12 0v6a2 2 0 002 2h8a2 2 0 002-2z'
-                                />
-                                <rect
-                                  x='9'
-                                  y='11'
-                                  width='6'
-                                  height='6'
-                                  rx='2'
-                                  fill='currentColor'
-                                />
-                                <rect
-                                  x='11'
-                                  y='14'
-                                  width='2'
-                                  height='2'
-                                  rx='1'
-                                  fill='white'
-                                />
-                              </svg>
-                            </span>
-                          )}
                         </div>
                         <div>
-                          <h3 className='font-medium text-gray-900 group-hover:text-blue-500 transition-colors flex items-center gap-1'>
-                            {file.filename}
-                            {file.visibility === "private" && (
-                              <svg
-                                className='h-4 w-4 text-blue-600 ml-1'
-                                fill='none'
-                                stroke='currentColor'
-                                viewBox='0 0 24 24'
-                              >
-                                <path
-                                  strokeLinecap='round'
-                                  strokeLinejoin='round'
-                                  strokeWidth='2'
-                                  d='M12 17a2 2 0 002-2v-2a2 2 0 00-4 0v2a2 2 0 002 2zm6-2V9a6 6 0 10-12 0v6a2 2 0 002 2h8a2 2 0 002-2z'
-                                />
-                                <rect
-                                  x='9'
-                                  y='11'
-                                  width='6'
-                                  height='6'
-                                  rx='2'
-                                  fill='currentColor'
-                                />
-                                <rect
-                                  x='11'
-                                  y='14'
-                                  width='2'
-                                  height='2'
-                                  rx='1'
-                                  fill='white'
-                                />
-                              </svg>
-                            )}
-                          </h3>
-                          <div className='flex items-center gap-3 space-x-3 text-sm'>
-                            <p
-                              className={`${
-                                file.remainingTime <= 0
-                                  ? "text-red-500"
-                                  : "text-blue-500"
+                          <div className='flex flex-wrap items-center gap-2'>
+                            <h3 className='text-lg font-bold text-slate-900 transition-colors group-hover:text-blue-700'>
+                              {currentFile.filename}
+                            </h3>
+                            <span
+                              className={`rounded-full px-3 py-1 text-xs font-semibold uppercase tracking-[0.15em] ${
+                                currentFile.visibility === "private"
+                                  ? "bg-slate-900 text-white"
+                                  : "bg-green-100 text-green-800"
                               }`}
                             >
-                              {formatRemainingTime(file.remainingTime)}
-                            </p>
+                              {currentFile.visibility}
+                            </span>
+                          </div>
+                          <div className='mt-3 flex flex-wrap items-center gap-2 text-sm'>
+                            <span className='rounded-full bg-blue-50 px-3 py-1 font-semibold text-blue-700'>
+                              {formatRemainingTime(currentFile.remainingTime)}
+                            </span>
+                            <span className='rounded-full bg-slate-100 px-3 py-1 text-slate-600'>
+                              {formatDistance(currentFile.distance)}
+                            </span>
                           </div>
                         </div>
                       </div>
+
                       <button
-                        onClick={() => handleDownload(file)}
+                        onClick={() => handleDownload(currentFile)}
                         disabled={
-                          downloadingFile === file.filename ||
-                          file.remainingTime <= 0
+                          downloadingFile === currentFile.filename ||
+                          currentFile.remainingTime <= 0
                         }
-                        className={`p-2 rounded-lg transition-all duration-300 ${
-                          downloadingFile === file.filename
-                            ? "bg-gray-200 cursor-wait"
-                            : file.remainingTime <= 0
-                            ? "bg-gray-200 cursor-not-allowed"
-                            : "bg-blue-600 hover:bg-blue-700 cursor-pointer text-white"
+                        className={`inline-flex items-center justify-center rounded-2xl px-4 py-3 font-semibold transition-all ${
+                          downloadingFile === currentFile.filename
+                            ? "cursor-wait bg-slate-200 text-slate-500"
+                            : currentFile.remainingTime <= 0
+                            ? "cursor-not-allowed bg-slate-200 text-slate-500"
+                            : "bg-blue-600 text-white shadow-sm hover:translate-y-[-1px] hover:bg-blue-700"
                         }`}
                       >
-                        {downloadingFile === file.filename ? (
-                          <svg
-                            className='animate-spin h-5 w-5'
-                            xmlns='http://www.w3.org/2000/svg'
-                            fill='none'
-                            viewBox='0 0 24 24'
-                          >
-                            <circle
-                              className='opacity-25'
-                              cx='12'
-                              cy='12'
-                              r='10'
-                              stroke='currentColor'
-                              strokeWidth='4'
-                            ></circle>
-                            <path
-                              className='opacity-75'
-                              fill='currentColor'
-                              d='M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z'
-                            ></path>
-                          </svg>
-                        ) : file.remainingTime <= 0 ? (
-                          <svg
-                            className='h-5 w-5'
-                            fill='none'
-                            stroke='currentColor'
-                            viewBox='0 0 24 24'
-                          >
-                            <path
-                              strokeLinecap='round'
-                              strokeLinejoin='round'
-                              strokeWidth='2'
-                              d='M6 18L18 6M6 6l12 12'
-                            />
-                          </svg>
-                        ) : (
-                          <svg
-                            className='h-5 w-5'
-                            fill='none'
-                            stroke='currentColor'
-                            viewBox='0 0 24 24'
-                          >
-                            <path
-                              strokeLinecap='round'
-                              strokeLinejoin='round'
-                              strokeWidth='2'
-                              d='M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4'
-                            />
-                          </svg>
-                        )}
+                        {downloadingFile === currentFile.filename
+                          ? "Downloading..."
+                          : "Download"}
                       </button>
                     </div>
                   </div>
                 ))}
-                {/* Password prompt modal for private file download */}
-                {showPasswordPrompt && (
-                  <div className='fixed inset-0 bg-black bg-opacity-30 flex items-center justify-center z-50'>
-                    <div className='bg-white rounded-xl shadow-lg p-6 w-full max-w-xs'>
-                      <h3 className='text-lg font-bold mb-2 text-gray-900 flex items-center gap-2'>
-                        <svg
-                          className='h-5 w-5 text-gray-500'
-                          fill='none'
-                          stroke='currentColor'
-                          viewBox='0 0 24 24'
-                        >
-                          <path
-                            strokeLinecap='round'
-                            strokeLinejoin='round'
-                            strokeWidth='2'
-                            d='M12 17a2 2 0 002-2v-2a2 2 0 00-4 0v2a2 2 0 002 2zm6-2V9a6 6 0 10-12 0v6a2 2 0 002 2h8a2 2 0 002-2z'
-                          />
-                        </svg>
-                        Private File
-                      </h3>
-                      <p className='text-sm text-gray-500 mb-4'>
-                        Enter password to download{" "}
-                        <span className='font-medium'>
-                          {downloadTarget?.filename}
-                        </span>
-                      </p>
-                      <input
-                        type='password'
-                        className='border rounded px-3 py-2 w-full mb-3 focus:outline-none focus:ring-2 focus:ring-blue-400'
-                        placeholder='Password'
-                        value={downloadPassword}
-                        onChange={(e) => setDownloadPassword(e.target.value)}
-                        autoFocus
-                      />
-                      <div className='flex gap-2'>
-                        <button
-                          className='flex-1 py-2 rounded bg-blue-600 text-white font-medium hover:bg-blue-700 transition-colors'
-                          onClick={handlePrivateDownload}
-                          disabled={!downloadPassword || downloadingFile}
-                        >
-                          Download
-                        </button>
-                        <button
-                          className='flex-1 py-2 rounded bg-gray-200 text-gray-700 font-medium hover:bg-gray-300 transition-colors'
-                          onClick={() => {
-                            setShowPasswordPrompt(false);
-                            setDownloadTarget(null);
-                            setDownloadPassword("");
-                          }}
-                          disabled={downloadingFile}
-                        >
-                          Cancel
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                )}
+              </div>
+            ) : null}
+
+            {!loadingFiles && nearbyFiles.length === 0 && nearbyTexts.length > 0 && (
+              <div className='rounded-2xl border border-dashed border-blue-200 bg-white px-6 py-10 text-center'>
+                <p className='text-lg font-bold text-slate-900'>
+                  No files nearby
+                </p>
+                <p className='mt-2 text-sm text-slate-500'>
+                  Shared text is visible above and will expire after 20 minutes.
+                </p>
               </div>
             )}
           </div>
         </div>
       </main>
 
+      {showPasswordPrompt && (
+        <div className='fixed inset-0 z-50 flex items-center justify-center bg-black/35 px-4'>
+          <div className='w-full max-w-sm rounded-2xl border border-[color:var(--line)] bg-white p-6 shadow-2xl'>
+            <h3 className='mb-2 flex items-center gap-2 text-lg font-bold text-slate-900'>
+              <svg
+                className='h-5 w-5 text-slate-500'
+                fill='none'
+                stroke='currentColor'
+                viewBox='0 0 24 24'
+              >
+                <path
+                  strokeLinecap='round'
+                  strokeLinejoin='round'
+                  strokeWidth='2'
+                  d='M12 17a2 2 0 002-2v-2a2 2 0 00-4 0v2a2 2 0 002 2zm6-2V9a6 6 0 10-12 0v6a2 2 0 002 2h8a2 2 0 002-2z'
+                />
+              </svg>
+              Private File
+            </h3>
+            <p className='mb-4 text-sm text-slate-500'>
+              Enter the password to download{" "}
+              <span className='font-semibold text-slate-800'>
+                {downloadTarget?.filename}
+              </span>
+            </p>
+            <input
+              type='password'
+              className='mb-3 w-full rounded-xl border border-[color:var(--line)] px-4 py-3 focus:outline-none focus:ring-2 focus:ring-blue-400'
+              placeholder='Password'
+              value={downloadPassword}
+              onChange={(e) => setDownloadPassword(e.target.value)}
+              autoFocus
+            />
+            <div className='flex gap-2'>
+              <button
+                className='flex-1 rounded-xl bg-blue-600 py-3 font-semibold text-white transition hover:bg-blue-700'
+                onClick={handlePrivateDownload}
+                disabled={!downloadPassword || downloadingFile}
+              >
+                Download
+              </button>
+              <button
+                className='flex-1 rounded-xl bg-slate-100 py-3 font-semibold text-slate-700 transition hover:bg-slate-200'
+                onClick={() => {
+                  setShowPasswordPrompt(false);
+                  setDownloadTarget(null);
+                  setDownloadPassword("");
+                }}
+                disabled={downloadingFile}
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       <style jsx>{`
         .custom-scrollbar::-webkit-scrollbar {
           width: 6px;
         }
+
         .custom-scrollbar::-webkit-scrollbar-track {
           background: #f3f4f6;
           border-radius: 3px;
         }
+
         .custom-scrollbar::-webkit-scrollbar-thumb {
-          background: #3b82f6;
+          background: #2563eb;
           border-radius: 3px;
         }
+
         .custom-scrollbar::-webkit-scrollbar-thumb:hover {
-          background: #2563eb;
+          background: #1d4ed8;
         }
       `}</style>
     </div>
