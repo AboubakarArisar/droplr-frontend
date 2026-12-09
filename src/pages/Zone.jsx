@@ -6,6 +6,23 @@ import { config } from "../config";
 const API_URL = config.apiUrl;
 const EXPIRY_TIME = config.expiryTime;
 const LOCATION_STORAGE_KEY = "droplr:last-location";
+const OWNER_TOKENS_KEY = "droplr:owner-tokens";
+
+// { [dropId]: { token, exp } }; only the device that shared a drop can delete it.
+const readOwnerTokens = () => {
+  try {
+    const tokens = JSON.parse(localStorage.getItem(OWNER_TOKENS_KEY)) || {};
+    const now = Date.now();
+    return Object.fromEntries(
+      Object.entries(tokens).filter(([, entry]) => entry.exp > now)
+    );
+  } catch {
+    return {};
+  }
+};
+
+const writeOwnerTokens = (tokens) =>
+  localStorage.setItem(OWNER_TOKENS_KEY, JSON.stringify(tokens));
 
 export const Zone = () => {
   const [file, setFile] = useState(null);
@@ -274,6 +291,10 @@ export const Zone = () => {
       const data = await response.json();
 
       if (data.success) {
+        writeOwnerTokens({
+          ...readOwnerTokens(),
+          [data.data._id]: { token: data.ownerToken, exp: Date.now() + EXPIRY_TIME },
+        });
         setTextContent("");
         toast.success("Text shared into the zone");
         fetchNearbyTexts();
@@ -295,10 +316,13 @@ export const Zone = () => {
     try {
       const response = await fetch(`${API_URL}/texts/${textId}`, {
         method: "DELETE",
+        headers: { "X-Owner-Token": readOwnerTokens()[textId]?.token || "" },
       });
       const data = await response.json();
 
       if (data.success) {
+        const { [textId]: _removed, ...remaining } = readOwnerTokens();
+        writeOwnerTokens(remaining);
         setNearbyTexts((prevTexts) =>
           prevTexts.filter((currentText) => currentText._id !== textId)
         );
@@ -761,6 +785,7 @@ export const Zone = () => {
                         </p>
                       </div>
 
+                      {readOwnerTokens()[currentText._id] && (
                       <button
                         onClick={() => handleDeleteText(currentText._id)}
                         disabled={deletingText === currentText._id}
@@ -772,6 +797,7 @@ export const Zone = () => {
                       >
                         {deletingText === currentText._id ? "Deleting..." : "Delete"}
                       </button>
+                      )}
                     </div>
                   </div>
                 ))}

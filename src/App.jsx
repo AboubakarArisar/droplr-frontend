@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { config } from "./config";
 
 const LOCATION_STORAGE_KEY = "droplr:last-location";
 
@@ -109,25 +108,6 @@ const App = () => {
     });
   }, []);
 
-  const getNetworkLocation = useCallback(async () => {
-    try {
-      const response = await fetch(`${config.apiUrl}/location/network`);
-      const data = await response.json();
-
-      if (!response.ok || !data.success) {
-        throw new Error(data.message || "Network location lookup failed");
-      }
-
-      if (data.data?.latitude && data.data?.longitude) {
-        return data.data;
-      }
-    } catch (err) {
-      console.warn("Network location unavailable:", err.message);
-    }
-
-    return null;
-  }, []);
-
   const getLocation = useCallback(async () => {
     setLoading(true);
     setError(null);
@@ -142,27 +122,14 @@ const App = () => {
         return;
       }
     } catch {
-      console.log("GPS failed, trying fallback methods...");
-    }
-
-    try {
-      const networkLocation = await getNetworkLocation();
-      if (networkLocation) {
-        setLocationMethod("Network");
-        setLocation(networkLocation);
-        setAccuracy(1000);
-        setLoading(false);
-        return;
-      }
-    } catch {
-      console.log("Network location failed...");
+      // F01-T1: no IP-based fallback; it put every non-GPS user in one shared zone.
     }
 
     setError(
-      "Unable to detect location automatically. Please enable location access or try again."
+      "Location needed: allow location access in your browser, then retry."
     );
     setLoading(false);
-  }, [getGPSLocation, getNetworkLocation]);
+  }, [getGPSLocation]);
 
   useEffect(() => {
     getLocation();
@@ -194,7 +161,7 @@ const App = () => {
     return "Poor";
   };
 
-  const isApproximateLocation = locationMethod === "Network" || accuracy > 200;
+  const isApproximateLocation = accuracy > 200;
   const canEnterZone = location && !error;
 
   const renderPrimaryCta = (extraClass = "") => (
