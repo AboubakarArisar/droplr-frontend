@@ -2,7 +2,8 @@ import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { TrayArrowDownIcon } from "@phosphor-icons/react";
 import * as api from "../api";
-import { exportPrivateKey, exportPublicKey, newInboxKeys, newRoomKey } from "../crypto";
+import { exportPublicKey, newInboxKeys, newRoomKey } from "../crypto";
+import { saveInboxKey } from "../keystore";
 import { BusyLabel } from "./Spinner";
 
 
@@ -17,10 +18,8 @@ export const ReceiveLinkButton = ({ className = "" }) => {
     try {
       const keys = await newInboxKeys();
       const room = await api.createRoom("inbox");
-      localStorage.setItem(
-        api.inboxKeysKey(room.code),
-        JSON.stringify({ priv: await exportPrivateKey(keys.privateKey), pub: await exportPublicKey(keys.publicKey) })
-      );
+      // Audit M2: non-exportable, in IndexedDB, deleted once the link expires.
+      await saveInboxKey(room.code, { privateKey: keys.privateKey, pub: await exportPublicKey(keys.publicKey), expiresAt: room.expiresAt });
       navigate(`/inbox/${room.code}`);
     } catch (err) {
       setError(err.code === "NETWORK" ? err.message : `Couldn't make a link. ${err.message || "Try again in a moment."}`);

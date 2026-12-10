@@ -35,7 +35,11 @@ const LOCATION_STORAGE_KEY = "droplr:last-location";
 const OWNER_TOKENS_KEY = "droplr:owner-tokens";
 const MIME_PATTERN = /^[\w.+-]+\/[\w.+-]+$/;
 // Same list the server blocks for public files; for encrypted files we can only warn after decrypting.
-const RISKY_EXTENSIONS = ["exe", "bat", "cmd", "sh", "msi", "apk", "scr", "js", "html", "htm", "svg"];
+// Audit L2: wider list, and trailing dots/spaces (ignored by Windows) are stripped before checking.
+const RISKY_EXTENSIONS = [
+  "exe", "bat", "cmd", "com", "sh", "msi", "msix", "appx", "apk", "scr", "js", "jse", "html", "htm", "xhtml", "svg", "hta",
+  "ps1", "vbs", "vbe", "wsf", "jar", "lnk", "reg", "cpl", "dll", "mht", "mhtml", "url", "docm", "xlsm", "pptm", "dmg", "pkg", "deb", "rpm", "iso",
+];
 const LEAVE_MS = 450; // matches the card's fade out
 const MAX_BATCH = 10; // F07 AC-9
 const PARALLEL = 3;
@@ -62,6 +66,14 @@ const forgetOwnerToken = (id) => {
   const { [id]: _removed, ...remaining } = readOwnerTokens();
   writeOwnerTokens(remaining);
 };
+
+/**
+ * Audit M4: what encryption a drop must carry here. Private rooms and receive links take only
+ * their own ciphertext; anything else (a plaintext item injected by a compromised server, say) is
+ * dropped, never shown as if it belonged. Elsewhere, room/inbox ciphertext can't be opened anyway.
+ */
+const belongs = (drop, mode) =>
+  mode === "private" ? drop.e2e === "room" : mode === "inbox" ? drop.e2e === "inbox" : drop.e2e !== "room" && drop.e2e !== "inbox";
 
 // API drop → the shape the cards render.
 const toCard = (drop) => ({
@@ -219,7 +231,7 @@ export const Zone = ({ room = null, header = null, onRoomInfo, host = false, hos
   }, []);
 
   const formatDistance = useCallback(
-    (distance) => (inbox ? "In your inbox" : room ? "In this room" : distance < 10 ? "Within 10 m" : distance < 1000 ? `${distance} m away` : `${(distance / 1000).toFixed(1)} km away`),
+    (distance) => (inbox ? "In your inbox" : room ? "In this room" : distance <= 50 ? "Within 50 m" : distance < 1000 ? `${distance} m away` : `${(distance / 1000).toFixed(1)} km away`),
     [room, inbox]
   );
 
@@ -264,7 +276,7 @@ export const Zone = ({ room = null, header = null, onRoomInfo, host = false, hos
       if (!silent) setLoadingFiles(true);
       try {
         const data = await api.listDrops(where);
-        const cards = await Promise.all(data.drops.map((drop) => readable(toCard(drop))));
+        const cards = await Promise.all(data.drops.filter((drop) => belongs(drop, room?.mode)).map((drop) => readable(toCard(drop))));
         if (data.room) onRoomInfo?.(data.room);
         const known = knownIds.current;
         setDrops(cards.map((card) => ({ ...card, fresh: Boolean(known && !known.has(card._id)) })).sort(newestFirst));
@@ -290,6 +302,7 @@ export const Zone = ({ room = null, header = null, onRoomInfo, host = false, hos
   const handleEvent = useCallback(
     async (event) => {
       if (event.type === "drop.created") {
+        if (!belongs(event.drop, room?.mode)) return;
         const card = { ...(await readable(toCard(event.drop))), fresh: true };
         const isNew = !knownIds.current?.has(card._id);
         knownIds.current?.add(card._id);
@@ -310,7 +323,7 @@ export const Zone = ({ room = null, header = null, onRoomInfo, host = false, hos
         onRoomInfo?.(event.room); // F08: pin or host-only changed
       }
     },
-    [readable, onRoomInfo, removeDrop, formatDistance, receiver]
+    [readable, onRoomInfo, removeDrop, formatDistance, receiver, room?.mode]
   );
   const syncSilently = useCallback(() => fetchDrops(true), [fetchDrops]);
   const streamStatus = useDropStream(where, listening, { onEvent: handleEvent, onSync: syncSilently });
@@ -528,7 +541,7 @@ export const Zone = ({ room = null, header = null, onRoomInfo, host = false, hos
   };
 
   const saveItem = (item) => {
-    const extension = item.name.split(".").pop().toLowerCase();
+    const extension = item.name.replace(/[.\s]+$/, "").split(".").pop().toLowerCase();
     if (
       RISKY_EXTENSIONS.includes(extension) &&
       !window.confirm(`"${item.name}" could run code on your device. Only open it if you trust the sender. Save it?`)

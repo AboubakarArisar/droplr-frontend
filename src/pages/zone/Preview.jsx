@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowSquareOutIcon, DownloadSimpleIcon, XIcon } from "@phosphor-icons/react";
-import { previewKind } from "./previewKind";
+import { cleanMime, previewKind } from "./previewKind";
 
 const TEXT_LIMIT = 200_000; // characters shown; the download has everything
 
@@ -13,8 +13,10 @@ export const Preview = ({ item, onClose, onSave }) => {
   const [text, setText] = useState(null);
   const kind = item && previewKind(item.mime, item.name);
   // The type comes from the decrypted header or the API, never from the file's own bytes.
+  // Audit C1: previewKind only returns a kind for an allowlisted exact type, so the blob can only
+  // ever carry one of those (image, video, audio, PDF), never one a browser would run as a page.
   const url = useMemo(
-    () => (item && kind && kind !== "text" ? URL.createObjectURL(new Blob([item.bytes], { type: item.mime })) : null),
+    () => (item && kind && kind !== "text" ? URL.createObjectURL(new Blob([item.bytes], { type: cleanMime(item.mime) })) : null),
     [item, kind]
   );
 

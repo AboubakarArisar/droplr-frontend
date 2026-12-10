@@ -4,28 +4,13 @@ import QRCode from "qrcode";
 import { CheckIcon, LinkIcon, LockKeyIcon, ShareNetworkIcon, TrayArrowDownIcon } from "@phosphor-icons/react";
 import toast from "react-hot-toast";
 import * as api from "../api";
-import { importPrivateKey, importPublicKey } from "../crypto";
+import { importPublicKey } from "../crypto";
+import { forgetInboxKey, loadInboxKey } from "../keystore";
 import { BusyLabel } from "../components/Spinner";
 import { Message } from "./Room";
 import { Zone } from "./Zone";
 
-const { inboxKeysKey } = api;
-
-const readKeys = (code) => {
-  try {
-    return JSON.parse(localStorage.getItem(inboxKeysKey(code)));
-  } catch {
-    return null;
-  }
-};
-
-const forgetKeys = (code) => {
-  try {
-    localStorage.removeItem(inboxKeysKey(code));
-  } catch {
-    // nothing to clean up
-  }
-};
+const forgetKeys = (code) => forgetInboxKey(code).catch(() => {}); // nothing to clean up
 
 const hoursLeft = (expiresAt) => Math.max(1, Math.round((expiresAt - Date.now()) / 3_600_000));
 
@@ -134,13 +119,13 @@ const InboxHeader = ({ info, pub, onClosed }) => {
 export const Inbox = () => {
   const code = useParams().code.toUpperCase();
   const [info, setInfo] = useInboxInfo(code);
-  const [keys] = useState(() => readKeys(code));
-  const [privateKey, setPrivateKey] = useState(null); // null loading, false unusable
+  const [keys, setKeys] = useState(undefined); // undefined loading, null none on this device
+  const privateKey = keys?.privateKey ?? null;
   const [closingLost, setClosingLost] = useState(false);
 
   useEffect(() => {
-    if (keys?.priv) importPrivateKey(keys.priv).then(setPrivateKey, () => setPrivateKey(false));
-  }, [keys]);
+    loadInboxKey(code).then(setKeys, () => setKeys(null));
+  }, [code]);
 
   const room = useMemo(() => ({ code, mode: "inbox", privateKey }), [code, privateKey]);
   const onRoomInfo = useCallback((fresh) => setInfo((prev) => (fresh === null ? "closed" : { ...prev, ...fresh })), [setInfo]);
@@ -148,11 +133,11 @@ export const Inbox = () => {
   if (typeof info === "string" && info.startsWith("error: ")) return <Message title="Couldn't open this inbox">{info.slice(7)}</Message>;
   if (info === "closed") return <Message title='Inbox closed'>Everything sent to it has been deleted, and its link no longer works.</Message>;
   if (info === null) return <Message title='This receive link has expired'>Make a new one from the home page or the share screen.</Message>;
-  if (info === undefined || (keys?.priv && privateKey === null)) {
+  if (info === undefined || keys === undefined) {
     return <p role='status' className='body-6 pb-24 pt-36 text-center text-ink-muted'>Opening inbox</p>;
   }
   // F12 AC-8: without the private key nothing here can be read.
-  if (!keys?.priv || privateKey === false || !info.host) {
+  if (!privateKey || !info.host) {
     return (
       <div className='mx-auto flex min-h-[80vh] w-full max-w-xl items-center px-6 pb-14 pt-28'>
         <div className='w-full rounded-3xl border border-edge bg-surface p-6 text-center md:p-10'>

@@ -21,14 +21,39 @@ const placeBody = (where) => (where.room ? { room: where.room } : { lat: where.l
 
 // F08 AC-1: the room's host token lives on the device that created the room.
 const hostKey = (code) => `droplr:host:${code}`;
-/** F12 AC-1: a receive link's private key stays in this browser, next to its host token. */
-export const inboxKeysKey = (code) => `droplr:inbox:${code}`;
+// Audit M2: stored with the longest the room can live, so expired tokens can be swept.
+const ROOM_MAX_MS = { inbox: 24 * 3_600_000, other: 4 * 3_600_000 };
+
+/** Stored as { t, exp }; older plain-string tokens still work. */
+const readHost = (raw) => {
+  if (!raw?.startsWith("{")) return raw ? { t: raw, exp: Infinity } : null;
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return null;
+  }
+};
 
 export const hostTokenFor = (code) => {
   try {
-    return code ? localStorage.getItem(hostKey(code)) : null;
+    const entry = code ? readHost(localStorage.getItem(hostKey(code))) : null;
+    return entry && entry.exp > Date.now() ? entry.t : null;
   } catch {
     return null;
+  }
+};
+
+/** Audit M2/L8: forget host and owner tokens whose drops or rooms can no longer exist. */
+export const sweepExpiredTokens = (now = Date.now()) => {
+  try {
+    for (const key of Object.keys(localStorage)) {
+      if (key.startsWith("droplr:host:") && !(readHost(localStorage.getItem(key))?.exp > now)) localStorage.removeItem(key);
+    }
+    const owners = JSON.parse(localStorage.getItem("droplr:owner-tokens") || "{}");
+    const live = Object.fromEntries(Object.entries(owners).filter(([, entry]) => entry?.exp > now));
+    localStorage.setItem("droplr:owner-tokens", JSON.stringify(live));
+  } catch {
+    // storage unavailable or damaged: nothing to sweep
   }
 };
 
@@ -83,14 +108,34 @@ export const createText = (where, text) =>
   });
 
 /** meta: { name, mime, size }, { e2e: "password", salt, size } or { e2e: "room", size } */
+/**
+ * Audit M4: upload and download links come from the API but are only followed if they point at
+ * our R2 bucket over HTTPS, so a tampered response can't send bytes elsewhere or run a javascript: URL.
+ */
+export const storageUrl = (url) => {
+  let parsed;
+  try {
+    parsed = new URL(url);
+  } catch {
+    parsed = null;
+  }
+  if (parsed?.protocol !== "https:" || !parsed.hostname.endsWith(".r2.cloudflarestorage.com")) {
+    throw new ApiError("The server sent an unexpected link, so nothing was transferred", 0, "BAD_LINK");
+  }
+  return parsed.href;
+};
+
 export const createFile = (where, meta) =>
-  call("/drops/file", { method: "POST", room: where.room, body: { ...placeBody(where), ...meta } });
+  call("/drops/file", { method: "POST", room: where.room, body: { ...placeBody(where), ...meta } }).then((d) => ({
+    ...d,
+    uploadUrl: storageUrl(d.uploadUrl),
+  }));
 
 export const confirmFile = (id, where, token) =>
   call(`/drops/${id}/confirm?${query(where)}`, { method: "POST", token });
 
 export const downloadUrl = (id, where) =>
-  call(`/drops/${id}/download?${query(where)}`, { method: "POST", room: where.room }).then((d) => d.url);
+  call(`/drops/${id}/download?${query(where)}`, { method: "POST", room: where.room }).then((d) => storageUrl(d.url));
 
 export const deleteDrop = (id, where, token) =>
   call(`/drops/${id}?${query(where)}`, { method: "DELETE", token, room: where.room });
@@ -99,7 +144,8 @@ export const createRoom = async (mode, hostOnly = false) => {
   // Retrying at worst leaves an empty room behind, which expires on its own.
   const { room, hostToken } = await call("/rooms", { method: "POST", body: { mode, hostOnly }, retry: true });
   try {
-    localStorage.setItem(hostKey(room.code), hostToken);
+    const exp = room.createdAt + (mode === "inbox" ? ROOM_MAX_MS.inbox : ROOM_MAX_MS.other);
+    localStorage.setItem(hostKey(room.code), JSON.stringify({ t: hostToken, exp }));
   } catch {
     // private mode: the room works, this device just isn't its host after a reload
   }

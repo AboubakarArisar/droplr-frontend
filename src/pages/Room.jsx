@@ -174,6 +174,15 @@ export const Room = () => {
   if (info === null) {
     return <Message title='Room not found'>This room doesn't exist or has closed. Rooms close after a while with no activity.</Message>;
   }
+  // Audit M4: a link with a key is a private room, whatever the server says. If it reports another
+  // mode, refuse rather than post in plaintext (fail closed).
+  if (encodedKey && info.mode !== "private") {
+    return (
+      <Message title="This room can't be opened safely">
+        The link is for a private room, but the server says this room isn't encrypted. Nothing was sent. Ask for a new link.
+      </Message>
+    );
+  }
   if (info.mode === "private" && !key) {
     return (
       <Message title='This room is private'>

@@ -70,10 +70,25 @@ export async function decryptFile(key, data) {
   } catch {
     throw new WrongPassword("Wrong password");
   }
-  const headLength = new DataView(plain.buffer).getUint32(0);
-  const header = JSON.parse(new TextDecoder().decode(plain.slice(4, 4 + headLength)));
-  return { header, content: plain.slice(4 + headLength) };
+  // Audit M5: the header is the sender's, so it's checked like any other untrusted input.
+  const headLength = plain.length >= 4 ? new DataView(plain.buffer).getUint32(0) : -1;
+  if (headLength < 0 || headLength > plain.length - 4) throw new Error("Damaged file");
+  let header;
+  try {
+    header = JSON.parse(new TextDecoder().decode(plain.slice(4, 4 + headLength)));
+  } catch {
+    throw new Error("Damaged file");
+  }
+  return { header: cleanHeader(header), content: plain.slice(4 + headLength) };
 }
+
+const MIME_PATTERN = /^[\w.+-]+\/[\w.+-]+$/;
+/** Audit M5: only a string name (≤ 255) and a well-formed type ever leave the decryptor. */
+export const cleanHeader = (header) => {
+  const name = typeof header?.name === "string" ? header.name.slice(0, 255) : "";
+  const mime = typeof header?.mime === "string" ? header.mime.trim().toLowerCase() : "";
+  return { name, mime: MIME_PATTERN.test(mime) ? mime : "application/octet-stream" };
+};
 
 // Spec F10 AC-6: ~59 bits, easy to read aloud, no look-alike characters (e.g. "k7qx-2mpt-r9vh").
 const ALPHABET = "23456789abcdefghjkmnpqrstuvwxyz";
@@ -112,7 +127,9 @@ export const decryptText = async (key, encoded) =>
 const INBOX_MAGIC = new TextEncoder().encode("DRPI");
 const ECDH = { name: "ECDH", namedCurve: "P-256" };
 
-export const newInboxKeys = () => crypto.subtle.generateKey(ECDH, true, ["deriveBits"]);
+// Audit M2: the private key can't be exported, so even script running in the page can't copy it
+// out; it lives as a CryptoKey in IndexedDB (keystore.js). The public key is always exportable.
+export const newInboxKeys = () => crypto.subtle.generateKey(ECDH, false, ["deriveBits"]);
 
 export const exportPublicKey = async (key) => b64url(new Uint8Array(await crypto.subtle.exportKey("raw", key)));
 
@@ -122,7 +139,7 @@ export async function importPublicKey(encoded) {
   return crypto.subtle.importKey("raw", raw, ECDH, true, []);
 }
 
-export const exportPrivateKey = (key) => crypto.subtle.exportKey("jwk", key);
+/** Legacy (before audit M2): keys saved as JWK in localStorage; imported non-exportable once, then deleted. */
 export const importPrivateKey = (jwk) => crypto.subtle.importKey("jwk", jwk, ECDH, false, ["deriveBits"]);
 
 async function inboxKey(privateKey, publicKey, ephemeralRaw) {
