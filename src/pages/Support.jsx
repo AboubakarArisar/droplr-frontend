@@ -3,12 +3,12 @@ import { ArrowSquareOutIcon, CheckIcon, CopyIcon, HeartIcon } from "@phosphor-ic
 
 // F13 AC-6: every payment detail lives here. Leave a field empty to hide it.
 const SUPPORT = {
-  patreon: "https://patreon.com/aboubakarisar",
+  patreon: "https://www.patreon.com/aboubakarisar/membership",
   bank: { title: "Abou Bakar", name: "JazzCash", iban: "", account: "03190839428" },
 };
 
 // F13 AC-2: only a real Patreon address is ever linked.
-const patreonUrl = /^https:\/\/(www\.)?patreon\.com\/(c\/)?[\w.-]+\/?$/.test(SUPPORT.patreon) ? SUPPORT.patreon : "";
+const patreonUrl = /^https:\/\/(www\.)?patreon\.com\/(c\/)?[\w.-]+(\/membership)?\/?$/.test(SUPPORT.patreon) ? SUPPORT.patreon : "";
 const bank = SUPPORT.bank;
 const hasBank = Boolean(bank.iban || bank.account);
 
