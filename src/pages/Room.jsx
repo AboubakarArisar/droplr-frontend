@@ -3,6 +3,7 @@ import { Link, useParams } from "react-router-dom";
 import QRCode from "qrcode";
 import { CheckIcon, CrownIcon, LinkIcon, LockKeyIcon, MegaphoneIcon, ShareNetworkIcon, UsersIcon } from "@phosphor-icons/react";
 import * as api from "../api";
+import { ask } from "../confirm";
 import { importRoomKey } from "../crypto";
 import { RoomEntry } from "../components/RoomEntry";
 import { BusyLabel } from "../components/Spinner";
@@ -40,8 +41,8 @@ const HostBar = ({ room, onChange }) => {
   };
 
   const toggleHostOnly = () => run("hostOnly", async () => onChange(await api.updateRoom(room.code, { hostOnly: !room.hostOnly })));
-  const end = () => {
-    if (!window.confirm("End this room now? Everything shared in it is deleted for everyone, and the code stops working.")) return;
+  const end = async () => {
+    if (!(await ask({ title: "End this room now?", body: "Everything shared in it is deleted for everyone, and the code stops working.", ok: "End room", danger: true }))) return;
     run("end", async () => {
       await api.endRoom(room.code);
       onChange(null);

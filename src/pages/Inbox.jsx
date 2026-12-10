@@ -3,6 +3,7 @@ import { useParams } from "react-router-dom";
 import QRCode from "qrcode";
 import { CheckIcon, LinkIcon, LockKeyIcon, ShareNetworkIcon, TrayArrowDownIcon } from "@phosphor-icons/react";
 import toast from "react-hot-toast";
+import { ask } from "../confirm";
 import * as api from "../api";
 import { importPublicKey } from "../crypto";
 import { forgetInboxKey, loadInboxKey } from "../keystore";
@@ -27,7 +28,7 @@ const useInboxInfo = (code) => {
 };
 
 const closeInbox = async (code) => {
-  if (!window.confirm("Close this receive link? Everything in it is deleted, and the link stops working.")) return false;
+  if (!(await ask({ title: "Close this receive link?", body: "Everything in it is deleted, and the link stops working.", ok: "Close link", danger: true }))) return false;
   try {
     await api.endRoom(code);
     forgetKeys(code);

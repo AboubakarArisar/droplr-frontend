@@ -4,6 +4,7 @@ import toast, { Toaster } from "react-hot-toast";
 import { ArrowClockwiseIcon, ExportIcon, LockKeyIcon, MegaphoneIcon, PlusIcon, WarningCircleIcon, WifiSlashIcon, XIcon } from "@phosphor-icons/react";
 import { config } from "../config";
 import * as api from "../api";
+import { ask } from "../confirm";
 import {
   MIN_PASSWORD_LENGTH,
   WrongPassword,
@@ -543,11 +544,11 @@ export const Zone = ({ room = null, header = null, onRoomInfo, host = false, hos
     return { name: fileHeader.name, mime: fileHeader.mime, bytes: content };
   };
 
-  const saveItem = (item) => {
+  const saveItem = async (item) => {
     const extension = item.name.replace(/[.\s]+$/, "").split(".").pop().toLowerCase();
     if (
       RISKY_EXTENSIONS.includes(extension) &&
-      !window.confirm(`"${item.name}" could run code on your device. Only open it if you trust the sender. Save it?`)
+      !(await ask({ title: "Save this file?", body: `"${item.name}" could run code on your device. Only open it if you trust the sender.`, ok: "Save anyway", danger: true }))
     ) {
       return;
     }
@@ -564,7 +565,7 @@ export const Zone = ({ room = null, header = null, onRoomInfo, host = false, hos
       setDownloadTarget({ card, intent });
       return;
     }
-    if (intent === "preview" && card.size > PREVIEW_ASK_BYTES && !window.confirm(`This is ${formatSize(card.size)}. Preview anyway?`)) return;
+    if (intent === "preview" && card.size > PREVIEW_ASK_BYTES && !(await ask({ title: "Preview anyway?", body: `This file is ${formatSize(card.size)}, so it may take a while to load.`, ok: "Preview" }))) return;
 
     setDownloadingFile(card._id);
     setError(null);
