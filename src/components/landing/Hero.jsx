@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { ArrowRightIcon, DownloadSimpleIcon, FileTextIcon, MapPinIcon } from "@phosphor-icons/react";
-import { RoomEntry } from "../RoomEntry";
+import { ReceiveLinkButton, RoomEntry } from "../RoomEntry";
 
 /** The one primary action (skill A4), reused unchanged by the final CTA. */
 export const PrimaryActions = () => {
@@ -24,6 +24,7 @@ export const PrimaryActions = () => {
           Have a room code?
         </button>
       )}
+      <ReceiveLinkButton className='w-full max-w-xs' />
     </div>
   );
 };

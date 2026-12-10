@@ -72,3 +72,35 @@ test("room keys encrypt text and files; another room's key can't read them", asy
   await assert.rejects(decryptText(await importRoomKey(newRoomKey()), sealed), WrongPassword);
   await assert.rejects(importRoomKey("too-short"));
 });
+
+// F12 receive links
+import { exportPrivateKey, exportPublicKey, importPrivateKey, importPublicKey, newInboxKeys, openFromInbox, sealForInbox } from "./crypto.js";
+
+test("inbox: the receiver opens what a sender sealed, after the keys travel as text", async () => {
+  const keys = await newInboxKeys();
+  const pub = await importPublicKey(await exportPublicKey(keys.publicKey)); // as read from the link
+  const priv = await importPrivateKey(await exportPrivateKey(keys.privateKey)); // as read from storage
+  const sealed = await sealForInbox(pub, header, content);
+  assert.equal(new TextDecoder().decode(sealed.slice(0, 4)), "DRPI");
+  const { header: h, content: c } = await openFromInbox(priv, sealed);
+  assert.deepEqual(h, header);
+  assert.deepEqual(new Uint8Array(c), content);
+});
+
+test("inbox: another key can't open it, and a changed byte is caught", async () => {
+  const keys = await newInboxKeys();
+  const other = await newInboxKeys();
+  const sealed = await sealForInbox(keys.publicKey, header, content);
+  await assert.rejects(openFromInbox(other.privateKey, sealed));
+  const tampered = sealed.slice();
+  tampered[tampered.length - 1] ^= 1;
+  await assert.rejects(openFromInbox(keys.privateKey, tampered));
+});
+
+test("inbox: two sealings of the same file differ (fresh ephemeral key each time)", async () => {
+  const keys = await newInboxKeys();
+  const a = await sealForInbox(keys.publicKey, header, content);
+  const b = await sealForInbox(keys.publicKey, header, content);
+  assert.notDeepEqual(a.slice(4, 69), b.slice(4, 69));
+  await assert.rejects(importPublicKey("AAAA"));
+});

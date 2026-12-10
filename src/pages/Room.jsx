@@ -9,7 +9,7 @@ import { BusyLabel } from "../components/Spinner";
 import toast from "react-hot-toast";
 import { Zone } from "./Zone";
 
-const Message = ({ title, children }) => (
+export const Message = ({ title, children }) => (
   <div className='mx-auto flex min-h-[80vh] w-full max-w-xl items-center px-6 pb-14 pt-28'>
     <div className='w-full rounded-3xl border border-edge bg-surface p-6 text-center md:p-10'>
       <h1 className='heading-5 text-ink'>{title}</h1>

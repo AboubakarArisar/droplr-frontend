@@ -99,7 +99,7 @@ const QueueRow = ({ item, running, onRemove, onRetry, onCancel }) => {
  * F11 AC-4: one composer for files and notes. All state and actions come from Zone, so the
  * desktop card and the phone sheet show the same draft.
  */
-export const Composer = ({ idPrefix, privateRoom, mode, setMode, upload, note }) => {
+export const Composer = ({ idPrefix, privateRoom, lockNote = "Encrypted on your device with this room's key.", verb = "Share", mode, setMode, upload, note }) => {
   const [dragging, setDragging] = useState(false);
   const { queue, addFiles, removeItem, retryItem, cancelItem, visibility, setVisibility, password, setPassword, showPassword, onGenerate, running, onUpload, maxSizeLabel } = upload;
   const uploading = running;
@@ -169,7 +169,7 @@ export const Composer = ({ idPrefix, privateRoom, mode, setMode, upload, note })
           {privateRoom ? (
             <p className='caption-2 mt-4 flex items-center gap-2 rounded-xl bg-emerald-500/10 p-3 text-emerald-700 dark:text-emerald-300'>
               <LockKeyIcon size={16} weight='bold' aria-hidden='true' />
-              Encrypted on your device with this room's key.
+              {lockNote}
             </p>
           ) : (
             <fieldset className='mt-4 grid gap-2 sm:grid-cols-2' disabled={uploading}>
@@ -203,7 +203,7 @@ export const Composer = ({ idPrefix, privateRoom, mode, setMode, upload, note })
 
           <div className='mt-4 flex gap-2'>
             <button type='button' onClick={onUpload} disabled={!waiting || running} className='btn btn-primary button-md flex-1'>
-              <BusyLabel busy={running} idle={waiting > 1 ? `Share ${waiting} files` : "Share it"}>Sending</BusyLabel>
+              <BusyLabel busy={running} idle={waiting > 1 ? `${verb} ${waiting} files` : `${verb} it`}>Sending</BusyLabel>
             </button>
           </div>
         </div>
@@ -225,7 +225,7 @@ export const Composer = ({ idPrefix, privateRoom, mode, setMode, upload, note })
               {note.text.trim().length.toLocaleString()} / {MAX_TEXT.toLocaleString()}
             </span>
             <button type='button' onClick={note.onShare} disabled={!note.text.trim() || note.sharing} className='btn btn-primary button-md'>
-              <BusyLabel busy={note.sharing} idle='Share note'>Sharing</BusyLabel>
+              <BusyLabel busy={note.sharing} idle={`${verb} note`}>Sharing</BusyLabel>
             </button>
           </div>
         </div>

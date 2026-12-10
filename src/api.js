@@ -21,6 +21,9 @@ const placeBody = (where) => (where.room ? { room: where.room } : { lat: where.l
 
 // F08 AC-1: the room's host token lives on the device that created the room.
 const hostKey = (code) => `droplr:host:${code}`;
+/** F12 AC-1: a receive link's private key stays in this browser, next to its host token. */
+export const inboxKeysKey = (code) => `droplr:inbox:${code}`;
+
 export const hostTokenFor = (code) => {
   try {
     return code ? localStorage.getItem(hostKey(code)) : null;
@@ -47,17 +50,21 @@ async function call(path, { method = "GET", body, token, room } = {}) {
 }
 
 /** F04: WebSocket URL for live events at this place. */
-export const streamUrl = (where) => `${config.apiUrl.replace(/^http/, "ws")}/ws?${query(where)}`;
+// F12: an inbox socket needs the receiver's token, and sockets can't carry headers.
+export const streamUrl = (where) => {
+  const host = where.inbox && hostTokenFor(where.room);
+  return `${config.apiUrl.replace(/^http/, "ws")}/ws?${query(where)}${host ? `&host=${encodeURIComponent(host)}` : ""}`;
+};
 
 /** Returns { drops, room? }; room is the latest room info (its expiry moves with activity). */
 export const listDrops = (where) => call(`/drops?${query(where)}`, { room: where.room });
 
-/** text: plaintext, or { ciphertext } for Private rooms. */
+/** text: plaintext, or { ciphertext, e2e? } for Private rooms ("room") and receive links ("inbox"). */
 export const createText = (where, text) =>
   call("/drops/text", {
     method: "POST",
     room: where.room,
-    body: { ...placeBody(where), ...(typeof text === "string" ? { text } : { e2e: "room", ciphertext: text.ciphertext }) },
+    body: { ...placeBody(where), ...(typeof text === "string" ? { text } : { e2e: text.e2e ?? "room", ciphertext: text.ciphertext }) },
   });
 
 /** meta: { name, mime, size }, { e2e: "password", salt, size } or { e2e: "room", size } */
@@ -68,7 +75,7 @@ export const confirmFile = (id, where, token) =>
   call(`/drops/${id}/confirm?${query(where)}`, { method: "POST", token });
 
 export const downloadUrl = (id, where) =>
-  call(`/drops/${id}/download?${query(where)}`, { method: "POST" }).then((d) => d.url);
+  call(`/drops/${id}/download?${query(where)}`, { method: "POST", room: where.room }).then((d) => d.url);
 
 export const deleteDrop = (id, where, token) =>
   call(`/drops/${id}?${query(where)}`, { method: "DELETE", token, room: where.room });

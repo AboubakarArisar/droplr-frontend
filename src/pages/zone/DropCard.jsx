@@ -52,6 +52,7 @@ const BADGES = {
   public: { icon: GlobeIcon, label: "Anyone nearby", tone: "bg-raised text-ink-muted" },
   private: { icon: LockKeyIcon, label: "Password", tone: "bg-amber-500/15 text-amber-700 dark:text-amber-300" },
   room: { icon: UsersIcon, label: "Room key", tone: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300" },
+  inbox: { icon: LockKeyIcon, label: "Sealed for you", tone: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300" },
 };
 
 const Meta = ({ children }) => <span className='caption-5 text-ink-muted'>{children}</span>;

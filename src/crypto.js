@@ -105,3 +105,55 @@ export const encryptText = async (key, text) =>
 
 export const decryptText = async (key, encoded) =>
   new TextDecoder().decode((await decryptFile(key, fromB64url(encoded))).content);
+
+// F12: receive links. The receiver's browser makes a P-256 key pair; only the public key goes in
+// the link (fragment). Each item gets a fresh ephemeral key, so senders can't read each other's items.
+// Format: "DRPI" (4 B) | ephemeral public key (65 B, raw) | DRP1 blob (key from ECDH + HKDF).
+const INBOX_MAGIC = new TextEncoder().encode("DRPI");
+const ECDH = { name: "ECDH", namedCurve: "P-256" };
+
+export const newInboxKeys = () => crypto.subtle.generateKey(ECDH, true, ["deriveBits"]);
+
+export const exportPublicKey = async (key) => b64url(new Uint8Array(await crypto.subtle.exportKey("raw", key)));
+
+export async function importPublicKey(encoded) {
+  const raw = fromB64url(encoded);
+  if (raw.length !== 65) throw new Error("Invalid receive link key");
+  return crypto.subtle.importKey("raw", raw, ECDH, true, []);
+}
+
+export const exportPrivateKey = (key) => crypto.subtle.exportKey("jwk", key);
+export const importPrivateKey = (jwk) => crypto.subtle.importKey("jwk", jwk, ECDH, false, ["deriveBits"]);
+
+async function inboxKey(privateKey, publicKey, ephemeralRaw) {
+  const shared = await crypto.subtle.deriveBits({ name: "ECDH", public: publicKey }, privateKey, 256);
+  const hkdf = await crypto.subtle.importKey("raw", shared, "HKDF", false, ["deriveKey"]);
+  return crypto.subtle.deriveKey(
+    { name: "HKDF", hash: "SHA-256", salt: ephemeralRaw, info: new TextEncoder().encode("droplr inbox v1") },
+    hkdf,
+    { name: "AES-GCM", length: 256 },
+    false,
+    ["encrypt", "decrypt"]
+  );
+}
+
+/** Encrypts for the receiver's public key. Same header/content shape as encryptFile. */
+export async function sealForInbox(publicKey, header, content) {
+  const ephemeral = await crypto.subtle.generateKey(ECDH, true, ["deriveBits"]);
+  const ephemeralRaw = new Uint8Array(await crypto.subtle.exportKey("raw", ephemeral.publicKey));
+  const body = await encryptFile(await inboxKey(ephemeral.privateKey, publicKey, ephemeralRaw), header, content);
+  const out = new Uint8Array(INBOX_MAGIC.length + ephemeralRaw.length + body.length);
+  out.set(INBOX_MAGIC, 0);
+  out.set(ephemeralRaw, INBOX_MAGIC.length);
+  out.set(body, INBOX_MAGIC.length + ephemeralRaw.length);
+  return out;
+}
+
+/** Returns { header, content }. Throws if this isn't the receiver's key or the data was changed. */
+export async function openFromInbox(privateKey, data) {
+  const bytes = new Uint8Array(data);
+  if (bytes.length < 69 + 32 || INBOX_MAGIC.some((b, i) => bytes[i] !== b)) throw new Error("Not a Droplr inbox item");
+  const ephemeralRaw = bytes.slice(4, 69);
+  const ephemeral = await crypto.subtle.importKey("raw", ephemeralRaw, ECDH, false, []);
+  return decryptFile(await inboxKey(privateKey, ephemeral, ephemeralRaw), bytes.slice(69));
+}

@@ -1,8 +1,49 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
+import { TrayArrowDownIcon } from "@phosphor-icons/react";
 import * as api from "../api";
-import { newRoomKey } from "../crypto";
+import { exportPrivateKey, exportPublicKey, newInboxKeys, newRoomKey } from "../crypto";
 import { BusyLabel } from "./Spinner";
+
+
+export const ReceiveLinkButton = ({ className = "" }) => {
+  const navigate = useNavigate();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+
+  const create = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const keys = await newInboxKeys();
+      const room = await api.createRoom("inbox");
+      localStorage.setItem(
+        api.inboxKeysKey(room.code),
+        JSON.stringify({ priv: await exportPrivateKey(keys.privateKey), pub: await exportPublicKey(keys.publicKey) })
+      );
+      navigate(`/inbox/${room.code}`);
+    } catch (err) {
+      setError(`Couldn't make a link. ${err.message || "Try again in a moment."}`);
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className={className}>
+      <button type='button' onClick={create} disabled={busy} className='btn btn-secondary button-md w-full'>
+        <BusyLabel busy={busy} idle={<><TrayArrowDownIcon size={18} weight='bold' aria-hidden='true' />Get a receive link</>}>
+          Making link
+        </BusyLabel>
+      </button>
+      <p className='caption-5 mt-2 text-center text-ink-muted'>Anyone, anywhere, can send you files with it. Only you can open them.</p>
+      {error && (
+        <p role='alert' className='caption-2 mt-2 text-red-600 dark:text-red-400'>
+          {error}
+        </p>
+      )}
+    </div>
+  );
+};
 
 /**
  * Join a room by code (F05). `create` also offers new rooms; `autoFocus` for inline reveals.

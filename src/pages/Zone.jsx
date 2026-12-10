@@ -16,11 +16,13 @@ import {
   generatePassword,
   b64url,
   newSalt,
+  openFromInbox,
+  sealForInbox,
 } from "../crypto";
 import { makeThumb, thumbSrc } from "../thumbnail";
 import { useDropStream } from "../useDropStream";
 import { locate } from "../location";
-import { RoomEntry } from "../components/RoomEntry";
+import { ReceiveLinkButton, RoomEntry } from "../components/RoomEntry";
 import { BusyLabel } from "../components/Spinner";
 import { Radar } from "./zone/Radar";
 import { DropCard } from "./zone/DropCard";
@@ -68,11 +70,11 @@ const toCard = (drop) => ({
   content: drop.text,
   filename: drop.e2e ? "Encrypted file" : drop.name,
   // public | private (password) | room (Private-room key, F05)
-  visibility: drop.e2e === "room" ? "room" : drop.e2e ? "private" : "public",
+  visibility: drop.e2e === "room" || drop.e2e === "inbox" ? drop.e2e : drop.e2e ? "private" : "public",
   salt: drop.salt,
   mime: drop.mime,
   thumb: drop.thumb,
-  downloads: drop.downloads, // F08: host only
+  downloads: drop.e2e === "inbox" ? undefined : drop.downloads, // F08: host only; meaningless in an inbox
   size: drop.size,
   distance: drop.distance,
   expiresAt: drop.expiresAt,
@@ -106,6 +108,7 @@ const useDialog = (open, onClose) => {
   const ref = useRef(null);
   useEffect(() => {
     const dialog = ref.current;
+    if (!dialog) return; // not rendered (the F12 send page has no dialogs)
     if (open && !dialog.open) dialog.showModal();
     if (!open && dialog.open) dialog.close();
   }, [open]);
@@ -122,7 +125,13 @@ const useDialog = (open, onClose) => {
  * `header` sits above the screen; `onRoomInfo` gets fresh room info, or null once the room is gone.
  */
 export const Zone = ({ room = null, header = null, onRoomInfo, host = false, hostOnly = false, pinnedId = null }) => {
-  const canPost = !(room && hostOnly && !host); // F08 AC-2
+  // F12: a receive link. The receiver (host, holds room.privateKey) only reads; senders (room.publicKey) only send.
+  const inbox = room?.mode === "inbox";
+  const receiver = inbox && host;
+  const sender = inbox && !host;
+  const canPost = !(room && hostOnly && !host) && !receiver; // F08 AC-2
+  const [delivered, setDelivered] = useState(0); // F12 AC-4
+  const [unseen, setUnseen] = useState(0); // F12 AC-5: arrivals while the tab was hidden
   // F07 AC-9: { id, file, status: waiting|working|done|error, stage, progress, error }
   const [queue, setQueue] = useState([]);
   const [running, setRunning] = useState(false);
@@ -196,9 +205,10 @@ export const Zone = ({ room = null, header = null, onRoomInfo, host = false, hos
   }, [room, position, findLocation]);
 
   const loc = useMemo(() => ({ lat: latitude, lng: longitude, acc: accuracy }), [latitude, longitude, accuracy]);
-  const where = useMemo(() => (room ? { room: room.code } : loc), [room, loc]);
+  const where = useMemo(() => (room ? { room: room.code, inbox } : loc), [room, inbox, loc]);
   const privateRoom = room?.mode === "private";
   const ready = Boolean(room || (latitude && longitude));
+  const listening = ready && !sender; // senders never see the inbox
 
   useEffect(() => {
     const timer = setInterval(
@@ -209,14 +219,25 @@ export const Zone = ({ room = null, header = null, onRoomInfo, host = false, hos
   }, []);
 
   const formatDistance = useCallback(
-    (distance) => (room ? "In this room" : distance < 10 ? "Within 10 m" : distance < 1000 ? `${distance} m away` : `${(distance / 1000).toFixed(1)} km away`),
-    [room]
+    (distance) => (inbox ? "In your inbox" : room ? "In this room" : distance < 10 ? "Within 10 m" : distance < 1000 ? `${distance} m away` : `${(distance / 1000).toFixed(1)} km away`),
+    [room, inbox]
   );
 
   // Private-room texts arrive as ciphertext, from the list and from live events alike.
   // F07 AC-2/AC-3: thumbnails are plain base64url, or encrypted with the room key.
   const readable = useCallback(
     async (card) => {
+      if (card.visibility === "inbox") {
+        // F12: notes are sealed text; a file's sealed thumb carries its name (and a picture for images).
+        try {
+          if (card.kind === "text") return { ...card, content: new TextDecoder().decode((await openFromInbox(room.privateKey, fromB64url(card.content))).content) };
+          if (!card.thumb) return card;
+          const { header: meta, content } = await openFromInbox(room.privateKey, fromB64url(card.thumb));
+          return { ...card, filename: meta.name || card.filename, thumbUrl: content.byteLength ? thumbSrc(content) : undefined };
+        } catch {
+          return card.kind === "text" ? { ...card, content: "⚠ Couldn't decrypt this note" } : card;
+        }
+      }
       if (privateRoom && card.kind === "text") {
         return { ...card, content: await decryptText(room.key, card.content).catch(() => "⚠ Couldn't decrypt this text") };
       }
@@ -262,8 +283,8 @@ export const Zone = ({ room = null, header = null, onRoomInfo, host = false, hos
   );
 
   useEffect(() => {
-    if (ready) fetchDrops();
-  }, [fetchDrops, ready]);
+    if (listening) fetchDrops();
+  }, [fetchDrops, listening]);
 
   // F04: live events; the 15 s polling stays as the fallback inside the hook.
   const handleEvent = useCallback(
@@ -274,6 +295,10 @@ export const Zone = ({ room = null, header = null, onRoomInfo, host = false, hos
         knownIds.current?.add(card._id);
         setDrops((cards) => [...cards.filter((c) => c._id !== card._id), card].sort(newestFirst));
         setLastSyncedAt(new Date());
+        if (isNew && receiver) {
+          navigator.vibrate?.(120);
+          if (document.hidden) setUnseen((n) => n + 1);
+        }
         if (isNew && !readOwnerTokens()[card._id]) {
           toast(`New ${card.kind === "text" ? "note" : "file"}, ${formatDistance(card.distance).toLowerCase()}`);
         }
@@ -285,10 +310,26 @@ export const Zone = ({ room = null, header = null, onRoomInfo, host = false, hos
         onRoomInfo?.(event.room); // F08: pin or host-only changed
       }
     },
-    [readable, onRoomInfo, removeDrop, formatDistance]
+    [readable, onRoomInfo, removeDrop, formatDistance, receiver]
   );
   const syncSilently = useCallback(() => fetchDrops(true), [fetchDrops]);
-  const streamStatus = useDropStream(where, ready, { onEvent: handleEvent, onSync: syncSilently });
+  const streamStatus = useDropStream(where, listening, { onEvent: handleEvent, onSync: syncSilently });
+
+  // F12 AC-5: "(2) Droplr inbox" until the receiver looks again.
+  useEffect(() => {
+    if (!receiver) return;
+    const seen = () => !document.hidden && setUnseen(0);
+    document.addEventListener("visibilitychange", seen);
+    return () => document.removeEventListener("visibilitychange", seen);
+  }, [receiver]);
+  useEffect(() => {
+    if (!receiver) return;
+    const before = document.title;
+    document.title = unseen ? `(${unseen}) Droplr inbox` : "Droplr inbox";
+    return () => {
+      document.title = before;
+    };
+  }, [receiver, unseen]);
 
   const patchItem = (id, patch) => setQueue((items) => items.map((item) => (item.id === id ? { ...item, ...patch } : item)));
 
@@ -318,13 +359,24 @@ export const Zone = ({ room = null, header = null, onRoomInfo, host = false, hos
       let meta = { name: file.name, mime: contentType, size: file.size };
       const thumbPromise = secret?.kind === "password" ? null : makeThumb(file); // AC-4: none for password files
 
-      if (secret) {
+      if (secret?.kind === "inbox") {
+        // F12 AC-3: sealed for the receiver; the sealed thumb also carries the name, so the inbox can show it.
+        patchItem(item.id, { stage: "Encrypting" });
+        body = await sealForInbox(secret.publicKey, { name: file.name, mime: contentType }, await file.arrayBuffer());
+        contentType = "application/octet-stream";
+        const thumb = await thumbPromise;
+        meta = {
+          e2e: "inbox",
+          size: body.byteLength,
+          thumb: b64url(await sealForInbox(secret.publicKey, { name: file.name.slice(0, 200), mime: thumb ? "image/webp" : "" }, thumb ?? new Uint8Array())),
+        };
+      } else if (secret) {
         patchItem(item.id, { stage: "Encrypting" });
         body = await encryptFile(secret.key, { name: file.name, mime: contentType }, await file.arrayBuffer());
         contentType = "application/octet-stream";
         meta = secret.kind === "password" ? { e2e: "password", salt: secret.salt, size: body.byteLength } : { e2e: "room", size: body.byteLength };
       }
-      const thumb = await thumbPromise;
+      const thumb = secret?.kind === "inbox" ? null : await thumbPromise;
       if (thumb) meta.thumb = b64url(secret ? await encryptFile(secret.key, { name: "", mime: "image/webp" }, thumb) : thumb);
 
       created = await api.createFile(where, meta);
@@ -356,7 +408,7 @@ export const Zone = ({ room = null, header = null, onRoomInfo, host = false, hos
     const waiting = queue.filter((item) => item.status === "waiting");
     if (!waiting.length || !ready || running) return;
 
-    const isPrivate = visibility === "private" && !privateRoom;
+    const isPrivate = visibility === "private" && !privateRoom && !inbox;
     if (isPrivate && password.length < MIN_PASSWORD_LENGTH) {
       toast.error(`Password files need at least ${MIN_PASSWORD_LENGTH} characters`);
       return;
@@ -372,6 +424,8 @@ export const Zone = ({ room = null, header = null, onRoomInfo, host = false, hos
         secret = { kind: "password", salt, key: await deriveKey(password, salt) };
       } else if (privateRoom) {
         secret = { kind: "room", key: room.key };
+      } else if (inbox) {
+        secret = { kind: "inbox", publicKey: room.publicKey };
       }
 
       const pending = [...waiting];
@@ -381,7 +435,10 @@ export const Zone = ({ room = null, header = null, onRoomInfo, host = false, hos
       };
       await Promise.all(Array.from({ length: Math.min(PARALLEL, waiting.length) }, worker));
 
-      if (shared) {
+      if (shared && sender) {
+        setDelivered((n) => n + shared);
+        toast.success(`${shared === 1 ? "File" : `${shared} files`} delivered`);
+      } else if (shared) {
         const what = shared === 1 ? "File" : `${shared} files`;
         toast.success(secret ? `${what} encrypted and shared` : `${what} shared nearby`);
         fetchDrops(true);
@@ -415,13 +472,22 @@ export const Zone = ({ room = null, header = null, onRoomInfo, host = false, hos
     try {
       const { drop, ownerToken } = await api.createText(
         where,
-        privateRoom ? { ciphertext: await encryptText(room.key, trimmedText) } : trimmedText
+        inbox
+          ? { e2e: "inbox", ciphertext: b64url(await sealForInbox(room.publicKey, { name: "", mime: "text/plain" }, new TextEncoder().encode(trimmedText))) }
+          : privateRoom
+            ? { ciphertext: await encryptText(room.key, trimmedText) }
+            : trimmedText
       );
       saveOwnerToken(drop.id, ownerToken);
       setTextContent("");
       setSheetOpen(false);
-      toast.success("Note shared");
-      fetchDrops(true);
+      if (sender) {
+        setDelivered((n) => n + 1);
+        toast.success("Note delivered");
+      } else {
+        toast.success("Note shared");
+        fetchDrops(true);
+      }
     } catch (err) {
       setError(err.message || "Couldn't share the note");
       console.error(err);
@@ -456,8 +522,8 @@ export const Zone = ({ room = null, header = null, onRoomInfo, host = false, hos
         return r.arrayBuffer();
       }),
     ]);
-    if (!key) return { name: card.filename, mime: card.mime || "application/octet-stream", bytes: new Uint8Array(data) };
-    const { header: fileHeader, content } = await decryptFile(key, data);
+    if (!key && card.visibility !== "inbox") return { name: card.filename, mime: card.mime || "application/octet-stream", bytes: new Uint8Array(data) };
+    const { header: fileHeader, content } = card.visibility === "inbox" ? await openFromInbox(room.privateKey, data) : await decryptFile(key, data);
     return { name: fileHeader.name, mime: fileHeader.mime, bytes: content };
   };
 
@@ -641,7 +707,9 @@ export const Zone = ({ room = null, header = null, onRoomInfo, host = false, hos
   const status = STATUS[streamStatus] ?? STATUS.connecting;
 
   const composerProps = {
-    privateRoom,
+    privateRoom: privateRoom || inbox,
+    lockNote: inbox ? "Encrypted on your device. Only the receiver can open it." : undefined,
+    verb: sender ? "Send" : undefined,
     mode: composerMode,
     setMode: setComposerMode,
     upload: {
@@ -666,16 +734,43 @@ export const Zone = ({ room = null, header = null, onRoomInfo, host = false, hos
     note: { text: textContent, setText: setTextContent, sharing: sharingText, onShare: handleShareText },
   };
 
+  const toaster = (
+    <Toaster
+      position='bottom-center'
+      toastOptions={{
+        className: "body-5",
+        style: { background: "var(--surface)", color: "var(--ink)", border: "1px solid var(--edge)", borderRadius: "12px" },
+      }}
+      containerStyle={{ bottom: 96 }}
+    />
+  );
+
+  // F12 AC-4: the sender's page is the composer and nothing else.
+  if (sender) {
+    return (
+      <div className='mx-auto max-w-xl px-4 pb-24 pt-24 md:pt-28'>
+        {toaster}
+        {header}
+        <section aria-label='Send' className='rounded-3xl border border-edge bg-surface p-6'>
+          <Composer idPrefix='send' {...composerProps} />
+        </section>
+        {error && (
+          <p role='alert' className='body-6 mt-4 rounded-2xl border border-red-500/30 bg-red-500/10 p-4 text-red-700 dark:text-red-300'>
+            {error}
+          </p>
+        )}
+        {delivered > 0 && (
+          <p role='status' className='body-6 mt-4 rounded-2xl border border-emerald-500/30 bg-emerald-500/10 p-4 text-emerald-800 dark:text-emerald-300'>
+            <span className='title-5'>Delivered{delivered > 1 ? ` (${delivered})` : ""}.</span> Each item is deleted 20 minutes after it arrives.
+          </p>
+        )}
+      </div>
+    );
+  }
+
   return (
     <div className='mx-auto max-w-6xl px-4 pb-32 pt-24 md:px-6 md:pt-28 lg:pb-16'>
-      <Toaster
-        position='bottom-center'
-        toastOptions={{
-          className: "body-5",
-          style: { background: "var(--surface)", color: "var(--ink)", border: "1px solid var(--edge)", borderRadius: "12px" },
-        }}
-        containerStyle={{ bottom: 96 }}
-      />
+      {toaster}
 
       {header}
 
@@ -693,7 +788,7 @@ export const Zone = ({ room = null, header = null, onRoomInfo, host = false, hos
                 {files} {files === 1 ? "file" : "files"} · {notes} {notes === 1 ? "note" : "notes"}
               </p>
               <p className='caption-5 mt-1 text-ink-muted'>
-                {room ? "Everyone in this room sees what is shared here." : "Distances are real, directions are not."}
+                {inbox ? "Only you can open what arrives here." : room ? "Everyone in this room sees what is shared here." : "Distances are real, directions are not."}
               </p>
             </div>
           </section>
@@ -705,18 +800,19 @@ export const Zone = ({ room = null, header = null, onRoomInfo, host = false, hos
               </h2>
               <Composer idPrefix='desk' {...composerProps} />
             </section>
-          ) : (
+          ) : receiver ? null : (
             <p className='body-6 flex items-start gap-3 rounded-3xl border border-edge bg-surface p-5 text-ink-muted'>
               <MegaphoneIcon size={20} weight='bold' aria-hidden='true' className='shrink-0 text-brand' />
               Only the host can post in this room. You can still open and download everything here.
             </p>
           )}
+          {!room && <ReceiveLinkButton className='rounded-3xl border border-edge bg-surface p-5' />}
         </aside>
 
         <section aria-labelledby='feed-title' aria-live='polite'>
           <div className='mb-4 flex items-center justify-between gap-3'>
             <h2 id='feed-title' className='heading-5 text-ink'>
-              {room ? "In this room" : "Around you"}
+              {inbox ? "Received" : room ? "In this room" : "Around you"}
             </h2>
             <button
               type='button'
@@ -801,7 +897,9 @@ export const Zone = ({ room = null, header = null, onRoomInfo, host = false, hos
             <div className='rounded-3xl border border-dashed border-edge px-6 py-16 text-center'>
               <p className='title-2 text-ink'>Nothing here yet</p>
               <p className='body-6 mx-auto mt-2 max-w-sm text-ink-muted'>
-                {room
+                {inbox
+                  ? "Send someone your link. What they send shows up here as it arrives."
+                  : room
                   ? "Share the QR code, then drop something. It shows up here for everyone in the room."
                   : "Anything you drop reaches people within about 200 m, and disappears after 20 minutes."}
               </p>
@@ -823,7 +921,7 @@ export const Zone = ({ room = null, header = null, onRoomInfo, host = false, hos
                   mine={Boolean(owned[drop._id])}
                   host={host}
                   pinned={drop._id === pinnedId}
-                  onPin={host ? () => handlePin(drop._id) : undefined}
+                  onPin={host && !inbox ? () => handlePin(drop._id) : undefined}
                   busy={downloadingFile === drop._id}
                   deleting={deletingId === drop._id}
                   onDownload={() => openDrop(drop, "save")}

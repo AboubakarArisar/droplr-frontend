@@ -3,6 +3,8 @@ import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-route
 import App from "./App";
 const Zone = lazy(() => import("./pages/Zone").then((m) => ({ default: m.Zone })));
 const Room = lazy(() => import("./pages/Room").then((m) => ({ default: m.Room })));
+const Inbox = lazy(() => import("./pages/Inbox").then((m) => ({ default: m.Inbox })));
+const SendTo = lazy(() => import("./pages/Inbox").then((m) => ({ default: m.SendTo })));
 import { Header } from "./components/Header";
 import { Footer } from "./components/Footer";
 import Privacy from "./pages/Privacy";
@@ -14,7 +16,7 @@ const ScrollManager = () => {
 
   useEffect(() => {
     // Room links carry their key in the hash (#k=...), which is never a section id.
-    const target = hash && !hash.startsWith("#k=") ? document.getElementById(hash.slice(1)) : null;
+    const target = hash && !/^#(k|pk)=/.test(hash) ? document.getElementById(hash.slice(1)) : null;
     if (target) target.scrollIntoView();
     else window.scrollTo({ top: 0, left: 0, behavior: "instant" });
   }, [pathname, hash]);
@@ -57,6 +59,8 @@ export const AppRouter = () => (
         <Route path='/' element={<App />} />
         <Route path='/zone' element={<Zone />} />
         <Route path='/r/:code' element={<Room />} />
+        <Route path='/inbox/:code' element={<Inbox />} />
+        <Route path='/in/:code' element={<SendTo />} />
         <Route path='/privacy' element={<Privacy />} />
         {/* F06 AC-4: old pages fold into the landing page and the Privacy page. */}
         <Route path='/features' element={<Navigate to='/#benefits' replace />} />
