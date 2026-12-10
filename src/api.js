@@ -33,6 +33,9 @@ async function call(path, { method = "GET", body, token } = {}) {
   return data;
 }
 
+/** F04: WebSocket URL for live events at this place. */
+export const streamUrl = (where) => `${config.apiUrl.replace(/^http/, "ws")}/ws?${query(where)}`;
+
 /** Returns { drops, room? }; room is the latest room info (its expiry moves with activity). */
 export const listDrops = (where) => call(`/drops?${query(where)}`);
 

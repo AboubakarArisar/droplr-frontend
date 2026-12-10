@@ -14,6 +14,7 @@ import {
   generatePassword,
   newSalt,
 } from "../crypto";
+import { useDropStream } from "../useDropStream";
 
 const EXPIRY_TIME = config.expiryTime;
 const LOCATION_STORAGE_KEY = "droplr:last-location";
@@ -156,21 +157,21 @@ export const Zone = ({ room = null, header = null, onRoomInfo }) => {
     })}`;
   };
 
+  // Private-room texts arrive as ciphertext, from the list and from live events alike.
+  const readable = useCallback(
+    async (card) =>
+      privateRoom && card.kind === "text"
+        ? { ...card, content: await decryptText(room.key, card.content).catch(() => "⚠ Couldn't decrypt this text") }
+        : card,
+    [privateRoom, room]
+  );
+
   const fetchDrops = useCallback(async (silent = false) => {
     if (!silent) setLoadingFiles(true);
 
     try {
       const data = await api.listDrops(where);
-      let cards = data.drops.map(toCard);
-      if (privateRoom) {
-        cards = await Promise.all(
-          cards.map(async (card) =>
-            card.kind === "text"
-              ? { ...card, content: await decryptText(room.key, card.content).catch(() => "⚠ Couldn't decrypt this text") }
-              : card
-          )
-        );
-      }
+      const cards = await Promise.all(data.drops.map((drop) => readable(toCard(drop))));
       if (data.room) onRoomInfo?.(data.room);
       setNearbyFiles(cards.filter((card) => card.kind === "file"));
       setNearbyTexts(cards.filter((card) => card.kind === "text"));
@@ -183,18 +184,33 @@ export const Zone = ({ room = null, header = null, onRoomInfo }) => {
     } finally {
       if (!silent) setLoadingFiles(false);
     }
-  }, [where, room, privateRoom, onRoomInfo]);
+  }, [where, room, readable, onRoomInfo]);
 
   useEffect(() => {
     if (ready) fetchDrops();
   }, [fetchDrops, ready]);
 
-  useEffect(() => {
-    if (!ready) return;
-
-    const refreshTimer = setInterval(() => fetchDrops(true), 15000);
-    return () => clearInterval(refreshTimer);
-  }, [fetchDrops, ready]);
+  // F04: live events replace the 15 s polling (which stays as the fallback inside the hook).
+  const handleEvent = useCallback(
+    async (event) => {
+      if (event.type === "drop.created") {
+        const card = await readable(toCard(event.drop));
+        const upsert = (cards) =>
+          [...cards.filter((c) => c._id !== card._id), card].sort((a, b) => a.distance - b.distance);
+        (card.kind === "file" ? setNearbyFiles : setNearbyTexts)(upsert);
+        setLastSyncedAt(new Date());
+      } else if (event.type === "drop.deleted") {
+        const without = (cards) => cards.filter((c) => c._id !== event.id);
+        setNearbyFiles(without);
+        setNearbyTexts(without);
+      } else if (event.type === "room.closed") {
+        onRoomInfo?.(null);
+      }
+    },
+    [readable, onRoomInfo]
+  );
+  const syncSilently = useCallback(() => fetchDrops(true), [fetchDrops]);
+  const streamStatus = useDropStream(where, ready, { onEvent: handleEvent, onSync: syncSilently });
 
   const handleUpload = async () => {
     if (!file || !ready) return;
@@ -481,7 +497,7 @@ export const Zone = ({ room = null, header = null, onRoomInfo }) => {
                 </h1>
               </div>
               <p className='mt-2 text-sm leading-6 text-slate-600'>
-                Files and text refresh automatically, stay nearby, and expire after 20 minutes.
+                Files and text appear live, stay nearby, and expire after 20 minutes.
               </p>
             </div>
 
@@ -749,7 +765,11 @@ export const Zone = ({ room = null, header = null, onRoomInfo }) => {
                   Nearby shares
                 </h2>
                 <p className='mt-1 text-sm text-slate-500'>
-                  {formatSyncTime(lastSyncedAt)}
+                  {streamStatus === "live" ? (
+                    <span className='font-semibold text-green-700'>● Live</span>
+                  ) : (
+                    formatSyncTime(lastSyncedAt)
+                  )}
                 </p>
               </div>
               <div className='flex items-center gap-2'>
