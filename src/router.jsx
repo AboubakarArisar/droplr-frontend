@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect } from "react";
+import { Component, lazy, Suspense, useEffect } from "react";
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-router-dom";
 import App from "./App";
 const Zone = lazy(() => import("./pages/Zone").then((m) => ({ default: m.Zone })));
@@ -22,11 +22,32 @@ const ScrollManager = () => {
   return null;
 };
 
+/** Any crash shows this instead of an empty page. */
+class Crash extends Component {
+  state = { failed: false };
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+  render() {
+    if (!this.state.failed) return this.props.children;
+    return (
+      <div className='mx-auto max-w-md px-6 pb-24 pt-36 text-center'>
+        <h1 className='heading-5 text-ink'>Something went wrong</h1>
+        <p className='body-6 mt-3 text-ink-muted'>Droplr may have just been updated. Reloading usually fixes it.</p>
+        <button type='button' onClick={() => window.location.reload()} className='btn btn-primary button-md mt-6'>
+          Reload
+        </button>
+      </div>
+    );
+  }
+}
+
 export const AppRouter = () => (
   <BrowserRouter>
     <ScrollManager />
     <Header />
     <main id='main' tabIndex={-1} className='min-h-screen outline-none'>
+      <Crash>
       <Suspense fallback={<p role='status' className='body-6 pb-24 pt-36 text-center text-ink-muted'>Loading</p>}>
       <Routes>
         <Route path='/' element={<App />} />
@@ -40,6 +61,7 @@ export const AppRouter = () => (
         <Route path='*' element={<NotFound />} />
       </Routes>
       </Suspense>
+      </Crash>
     </main>
     <Footer />
   </BrowserRouter>

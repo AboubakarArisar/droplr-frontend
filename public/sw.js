@@ -1,14 +1,22 @@
 // F09: app shell offline + share target. Only same-origin requests are handled; the API,
 // WebSockets and R2 are other origins and pass straight through, never cached (AC-3).
 // Room keys sit in #k=, which is never part of a request URL, so no cache can hold one.
-const SHELL = "shell-v1";
-const ASSETS = "assets-v1";
+const SHELL = "shell-v2";
+const ASSETS = "assets-v2";
 const INBOX = "share-inbox";
 const INBOX_TTL = 20 * 60 * 1000; // AC-5, same life as a drop
 const MAX_ASSETS = 60; // ponytail: count trim; read the asset list from index.html if stale chunks matter
 
 self.addEventListener("install", () => self.skipWaiting());
-self.addEventListener("activate", (event) => event.waitUntil(Promise.all([self.clients.claim(), clearStaleInbox()])));
+self.addEventListener("activate", (event) =>
+  event.waitUntil(Promise.all([self.clients.claim(), clearStaleInbox(), dropOldCaches()])),
+);
+
+// v1 caches may hold an HTML page saved under a script's name (see asset()); throw them away.
+async function dropOldCaches() {
+  const keep = new Set([SHELL, ASSETS, INBOX]);
+  for (const name of await caches.keys()) if (!keep.has(name)) await caches.delete(name);
+}
 
 self.addEventListener("fetch", (event) => {
   const { request } = event;
@@ -40,7 +48,9 @@ async function asset(request) {
   const hit = await cache.match(request);
   if (hit) return hit;
   const response = await fetch(request);
-  if (response.ok) {
+  // A file from an older deploy is gone, and the host answers with the app's HTML page (200).
+  // Never keep that under a script's name: it would break the app until the cache is cleared.
+  if (response.ok && !response.headers.get("content-type")?.includes("text/html")) {
     await cache.put(request, response.clone());
     const keys = await cache.keys();
     await Promise.all(keys.slice(0, Math.max(0, keys.length - MAX_ASSETS)).map((key) => cache.delete(key)));
