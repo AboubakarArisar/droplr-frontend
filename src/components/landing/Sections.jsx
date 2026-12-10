@@ -161,7 +161,7 @@ export const PrivacyFacts = () => (
 const FAQS = [
   ["Is it private?", "Public drops can be seen by anyone within a few hundred meters, and by our server. For anything sensitive, set a password or use a private room: those are encrypted on your device and we can't open them."],
   ["Where do my files go?", "Into private cloud storage, reachable only through download links that last a few minutes and only work for people nearby or in your room. Each file is deleted when it expires."],
-  ["Why do you need my location?", "To find the people around you. Your coordinates are stored with your drop until it expires and are never shown to anyone. Others only see a rough distance, like 120 m away."],
+  ["Why do you need my location?", "To find the people around you. Your position is rounded to a 50 m square before it's stored with your drop, deleted when the drop expires, and never shown to anyone. Others only see a rough distance, like 150 m away."],
   ["What if location doesn't work?", "Use a room. Create one and share its QR code or link, or type a code someone gives you. Rooms need no location at all."],
   ["How big can files be?", "Up to 100 MB per file. Notes can be up to 10,000 characters."],
   ["How long do files last?", "20 minutes after they are shared. The person who shared something can delete it sooner. Rooms close an hour after they open, later while people keep sharing, and never after more than 4 hours."],

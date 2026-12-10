@@ -7,7 +7,7 @@ const SECTIONS = [
     items: [
       "The file or note you share. For password files and private rooms we only store the encrypted bytes.",
       "Its size and when it expires.",
-      "Where it was dropped: your coordinates for nearby drops, or the room code for rooms. Other people only ever see a rough distance.",
+      "Where it was dropped: your position rounded to a 50 m square for nearby drops, or the room code for rooms. Other people only ever see a rough distance, in 50 m steps.",
       "A scrambled fingerprint (a hash) of the delete token your device keeps, so only your device can delete what you shared.",
     ],
   },
@@ -40,7 +40,7 @@ const SECTIONS = [
     items: [
       "Public nearby drops and open rooms are not encrypted on your device, so our server could read them while they exist. Use a password or a private room for anything sensitive.",
       "File sizes are not hidden.",
-      "Our hosting provider, Cloudflare, sees your IP address to deliver the site and to rate limit abuse. We don't store it.",
+      "Our hosting provider, Cloudflare, sees your IP address to deliver the site and to rate limit abuse. We don't store it. Abuse limits keep a request counter per network for up to an hour, and each drop carries a keyed code, changed daily, that can't be turned back into your address and is deleted with the drop.",
       "Your device keeps your delete tokens and theme choice in its own storage. They never leave it.",
     ],
   },
