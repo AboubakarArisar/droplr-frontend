@@ -1,0 +1,2 @@
+# Audit H3: the CSP pins a hash of index.html's inline script, so its bytes must not depend on checkout settings.
+index.html text eol=lf

@@ -1,0 +1,11 @@
+# Audit H3: security headers for every page and asset (Workers static assets read this file).
+# The script hash is the inline theme snippet in index.html; src/csp.test.js fails if they drift.
+# script-src 'self' also blocks injected third-party scripts such as Cloudflare's analytics beacon (audit H2).
+/*
+  Content-Security-Policy: default-src 'self'; script-src 'self' 'sha256-7fmSjALuEx4QAPem1O6zSUFOcdWkB98DHVFtbYvBEHo='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self' data:; connect-src 'self' https://api.aboubakarisar.tech wss://api.aboubakarisar.tech https://482ecc90733695a7a5d4f4a604c21361.r2.cloudflarestorage.com; worker-src 'self'; manifest-src 'self'; object-src blob:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; upgrade-insecure-requests
+  X-Frame-Options: DENY
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: no-referrer
+  Permissions-Policy: geolocation=(self), camera=(), microphone=(), payment=(), usb=()
+  Strict-Transport-Security: max-age=31536000
+  Cross-Origin-Opener-Policy: same-origin
