@@ -26,7 +26,7 @@ export const AppRouter = () => (
   <BrowserRouter>
     <ScrollManager />
     <Header />
-    <main id='main' tabIndex={-1} className='outline-none'>
+    <main id='main' tabIndex={-1} className='min-h-screen outline-none'>
       <Suspense fallback={<p role='status' className='body-6 pb-24 pt-36 text-center text-ink-muted'>Loading</p>}>
       <Routes>
         <Route path='/' element={<App />} />

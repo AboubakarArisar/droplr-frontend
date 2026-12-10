@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import QRCode from "qrcode";
+import { CheckIcon, LinkIcon, LockKeyIcon, ShareNetworkIcon, UsersIcon } from "@phosphor-icons/react";
 import * as api from "../api";
 import { importRoomKey } from "../crypto";
 import { RoomEntry } from "../components/RoomEntry";
@@ -8,12 +9,12 @@ import { Zone } from "./Zone";
 
 const Message = ({ title, children }) => (
   <div className='mx-auto flex min-h-[80vh] w-full max-w-xl items-center px-6 pb-14 pt-28'>
-    <div className='glass-panel w-full rounded-2xl p-8 text-center'>
-      <h1 className='text-2xl font-bold text-slate-900'>{title}</h1>
-      <p className='mt-3 leading-7 text-slate-600'>{children}</p>
+    <div className='w-full rounded-3xl border border-edge bg-surface p-6 text-center md:p-10'>
+      <h1 className='heading-5 text-ink'>{title}</h1>
+      <p className='body-6 mt-3 text-ink-muted'>{children}</p>
       <RoomEntry className='mt-6 text-left' />
-      <Link to='/' className='mt-6 inline-block font-semibold text-blue-700 hover:underline'>
-        Go back home
+      <Link to='/' className='caption-1 mt-8 inline-block text-ink-muted hover:text-ink'>
+        Back to home
       </Link>
     </div>
   </div>
@@ -39,38 +40,52 @@ const RoomHeader = ({ room, link }) => {
   const isPrivate = room.mode === "private";
 
   return (
-    <div className='mb-5 flex flex-col gap-5 rounded-2xl border border-[color:var(--line)] bg-white/85 p-5 shadow-sm md:flex-row md:items-center'>
-      {qr && <img src={qr} alt='QR code to join this room' className='h-40 w-40 self-center rounded-xl border' />}
+    <section className='mb-6 flex flex-col gap-6 rounded-3xl border border-edge bg-surface p-4 sm:flex-row sm:items-center md:p-6'>
+      {/* QR stays white in dark mode so phones can scan it. Inner radius 16 = 24 − 8. */}
+      <div className='self-center rounded-3xl bg-white p-2'>
+        {qr ? (
+          <img src={qr} alt='QR code to join this room' width='160' height='160' className='h-40 w-40 rounded-2xl' />
+        ) : (
+          <span className='block h-40 w-40 animate-pulse rounded-2xl bg-neutral-200' />
+        )}
+      </div>
       <div className='min-w-0 flex-1'>
         <span
-          className={`rounded-full px-3 py-1 text-xs font-semibold ${
-            isPrivate ? "bg-slate-900 text-white" : "bg-amber-100 text-amber-800"
+          className={`caption-4 inline-flex items-center gap-1 rounded-md px-2 py-1 ${
+            isPrivate ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300" : "bg-amber-500/15 text-amber-700 dark:text-amber-300"
           }`}
         >
-          {isPrivate ? "🔒 Private room · end to end encrypted" : "Open room · not end to end encrypted"}
+          {isPrivate ? <LockKeyIcon size={12} weight='bold' aria-hidden='true' /> : <UsersIcon size={12} weight='bold' aria-hidden='true' />}
+          {isPrivate ? "Private room · encrypted end to end" : "Open room · not encrypted end to end"}
         </span>
-        <p className='mt-3 font-mono text-4xl font-bold tracking-[0.25em] text-slate-950'>{room.code}</p>
-        <p className='mt-2 text-sm text-slate-600'>
+        <h1 className='mt-3 font-mono text-4xl font-bold tracking-[0.25em] text-ink'>
+          <span className='sr-only'>Room </span>
+          {room.code}
+        </h1>
+        <p className='body-6 mt-2 text-ink-muted'>
           {isPrivate
             ? "Join by scanning the QR code or opening the link. The typed code alone can't open it."
-            : "Anyone with the code can join and read what's shared here."}{" "}
-          Closes in about {minutesLeft(room.expiresAt)} min if no one shares anything.
+            : "Anyone with the code can join and read what is shared here."}{" "}
+          Closes in about {minutesLeft(room.expiresAt)} min if nobody shares anything.
         </p>
         <div className='mt-4 flex flex-wrap gap-2'>
-          <button onClick={copy} className='rounded-xl bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700'>
-            {copied ? "Copied!" : "Copy link"}
+          <button type='button' onClick={copy} className='btn btn-primary button-sm'>
+            {copied ? <CheckIcon size={16} weight='bold' aria-hidden='true' /> : <LinkIcon size={16} weight='bold' aria-hidden='true' />}
+            {copied ? "Copied" : "Copy link"}
           </button>
           {navigator.share && (
             <button
+              type='button'
               onClick={() => navigator.share({ title: "Join my Droplr room", url: link }).catch(() => {})}
-              className='rounded-xl bg-slate-100 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-200'
+              className='btn btn-secondary button-sm'
             >
+              <ShareNetworkIcon size={16} weight='bold' aria-hidden='true' />
               Share
             </button>
           )}
         </div>
       </div>
-    </div>
+    </section>
   );
 };
 
