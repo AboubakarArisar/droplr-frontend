@@ -42,9 +42,10 @@ export const Benefits = () => (
     <Reveal>
       <SectionHeading eyebrow='Why Droplr' title='The quickest way to hand someone a file' />
     </Reveal>
-    <ul className='mx-auto mt-16 grid max-w-6xl gap-4 sm:grid-cols-2 lg:grid-cols-3'>
+    {/* Flex, not grid, so a short last row sits centred. */}
+    <ul className='mx-auto mt-16 flex max-w-6xl flex-wrap justify-center gap-4'>
       {BENEFITS.map((benefit) => (
-        <Reveal as='li' key={benefit.title} className='rounded-2xl border border-edge bg-surface p-6'>
+        <Reveal as='li' key={benefit.title} className='w-full rounded-2xl border border-edge bg-surface p-6 sm:w-[calc(50%-0.5rem)] lg:w-[calc((100%-2rem)/3)]'>
           <IconBadge icon={benefit.icon} />
           <h3 className='title-2 mt-6 text-ink'>{benefit.title}</h3>
           <p className='body-6 mt-2 text-ink-muted'>{benefit.body}</p>
