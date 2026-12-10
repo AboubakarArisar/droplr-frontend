@@ -8,6 +8,7 @@ const SendTo = lazy(() => import("./pages/Inbox").then((m) => ({ default: m.Send
 import { Header } from "./components/Header";
 import { Footer } from "./components/Footer";
 import Privacy from "./pages/Privacy";
+import Support from "./pages/Support";
 import NotFound from "./pages/NotFound";
 
 /** Top of page on a new route; to the section on a hash link like /#faq. */
@@ -62,6 +63,7 @@ export const AppRouter = () => (
         <Route path='/inbox/:code' element={<Inbox />} />
         <Route path='/in/:code' element={<SendTo />} />
         <Route path='/privacy' element={<Privacy />} />
+        <Route path='/support' element={<Support />} />
         {/* F06 AC-4: old pages fold into the landing page and the Privacy page. */}
         <Route path='/features' element={<Navigate to='/#benefits' replace />} />
         <Route path='/how' element={<Navigate to='/#how' replace />} />

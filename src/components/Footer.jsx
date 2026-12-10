@@ -23,6 +23,7 @@ const COLUMNS = [
     links: [
       { to: "/privacy", label: "Privacy" },
       { to: "/#privacy", label: "What we keep" },
+      { to: "/support", label: "Support Droplr" },
     ],
   },
 ];
