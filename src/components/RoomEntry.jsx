@@ -4,8 +4,11 @@ import * as api from "../api";
 import { newRoomKey } from "../crypto";
 import { BusyLabel } from "./Spinner";
 
-/** Join a room by code (F05). `create` also offers new rooms; `autoFocus` for inline reveals. */
-export const RoomEntry = ({ create = true, autoFocus = false, className = "" }) => {
+/**
+ * Join a room by code (F05). `create` also offers new rooms; `autoFocus` for inline reveals.
+ * `onJoin` runs just before leaving and `search` is added to the room URL (F09 shared items).
+ */
+export const RoomEntry = ({ create = true, autoFocus = false, className = "", onJoin, search = "" }) => {
   const navigate = useNavigate();
   const [code, setCode] = useState("");
   const [creating, setCreating] = useState(null);
@@ -19,7 +22,8 @@ export const RoomEntry = ({ create = true, autoFocus = false, className = "" }) 
       setError("Room codes have 6 characters, like K7QX2M.");
       return;
     }
-    navigate(`/r/${cleanCode}`);
+    onJoin?.();
+    navigate(`/r/${cleanCode}${search}`);
   };
 
   const createRoom = async (mode) => {
@@ -28,7 +32,8 @@ export const RoomEntry = ({ create = true, autoFocus = false, className = "" }) 
     try {
       const room = await api.createRoom(mode);
       // Private: the key exists only in this link's fragment, which is never sent to a server.
-      navigate(mode === "private" ? `/r/${room.code}#k=${newRoomKey()}` : `/r/${room.code}`);
+      onJoin?.();
+      navigate(mode === "private" ? `/r/${room.code}${search}#k=${newRoomKey()}` : `/r/${room.code}${search}`);
     } catch (err) {
       setError(`Couldn't create a room. ${err.message || "Try again in a moment."}`);
       setCreating(null);

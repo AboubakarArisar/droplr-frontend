@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Link, useLocation } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import toast, { Toaster } from "react-hot-toast";
-import { ArrowClockwiseIcon, LockKeyIcon, PlusIcon, WarningCircleIcon, XIcon } from "@phosphor-icons/react";
+import { ArrowClockwiseIcon, ExportIcon, LockKeyIcon, PlusIcon, WarningCircleIcon, WifiSlashIcon, XIcon } from "@phosphor-icons/react";
 import { config } from "../config";
 import * as api from "../api";
 import {
@@ -26,6 +26,7 @@ import { Radar } from "./zone/Radar";
 import { DropCard } from "./zone/DropCard";
 import { Composer } from "./zone/Composer";
 import { Preview } from "./zone/Preview";
+import { handOff, takeShared } from "../shareInbox";
 
 const EXPIRY_TIME = config.expiryTime;
 const LOCATION_STORAGE_KEY = "droplr:last-location";
@@ -139,9 +140,21 @@ export const Zone = ({ room = null, header = null, onRoomInfo }) => {
   const [downloadPassword, setDownloadPassword] = useState("");
   const [lastSyncedAt, setLastSyncedAt] = useState(null);
   const [sheetOpen, setSheetOpen] = useState(false);
+  const [sharedIn, setSharedIn] = useState(false); // F09: items arrived from the share sheet
+  const [online, setOnline] = useState(() => navigator.onLine);
+  const [iosTip, setIosTip] = useState(() => {
+    // F09 AC-6: iOS Safari only (other iOS browsers can't install), not installed, not dismissed.
+    const ua = navigator.userAgent;
+    try {
+      return /iP(hone|ad|od)/.test(ua) && !/CriOS|FxiOS|EdgiOS/.test(ua) && !navigator.standalone && !localStorage.getItem("droplr:ios-tip");
+    } catch {
+      return false;
+    }
+  });
   const aborts = useRef({}); // queue id → abort() of its running upload
   const knownIds = useRef(null); // null until the first load, so the first batch doesn't animate
   const location = useLocation();
+  const navigate = useNavigate();
 
   const restoredLocation = (() => {
     try {
@@ -518,6 +531,53 @@ export const Zone = ({ room = null, header = null, onRoomInfo }) => {
     return () => document.removeEventListener("paste", onPaste);
   }, [addFiles]);
 
+  // F09 AC-4: pick up what another app shared, then drop ?shared=1 (keeping a room's #k= key).
+  const sharedParam = new URLSearchParams(location.search).has("shared");
+  useEffect(() => {
+    if (!sharedParam) return;
+    let live = true;
+    takeShared().then(({ files, text }) => {
+      if (!live) return;
+      navigate({ pathname: location.pathname, search: "", hash: location.hash }, { replace: true });
+      if (!files.length && !text) return;
+      if (files.length) {
+        addFiles(files);
+        setComposerMode("file");
+      } else {
+        setTextContent((current) => (current ? `${current}\n${text}` : text));
+        setComposerMode("note");
+      }
+      setSharedIn(true);
+      if (window.matchMedia("(max-width: 1023px)").matches) setSheetOpen(true);
+    });
+    return () => {
+      live = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per arrival
+  }, [sharedParam]);
+
+  /** Moves unsent shared items to the room the user joins. */
+  const sharedHandOff = sharedIn
+    ? {
+        search: "?shared=1",
+        onJoin: () =>
+          handOff({
+            files: queue.filter((item) => item.status === "waiting").map((item) => item.file),
+            text: queue.some((item) => item.status === "waiting") ? "" : textContent,
+          }),
+      }
+    : {};
+
+  useEffect(() => {
+    const update = () => setOnline(navigator.onLine);
+    window.addEventListener("online", update);
+    window.addEventListener("offline", update);
+    return () => {
+      window.removeEventListener("online", update);
+      window.removeEventListener("offline", update);
+    };
+  }, []);
+
   const sheet = useDialog(sheetOpen, () => setSheetOpen(false));
   const passwordDialog = useDialog(Boolean(downloadTarget), () => setDownloadTarget(null));
 
@@ -549,7 +609,7 @@ export const Zone = ({ room = null, header = null, onRoomInfo }) => {
               </button>
               <div className='mt-8 border-t border-edge pt-8 text-left'>
                 <p className='title-4 text-ink'>Or use a room, no location needed</p>
-                <RoomEntry className='mt-3' />
+                <RoomEntry className='mt-3' {...sharedHandOff} />
               </div>
             </>
           )}
@@ -648,6 +708,51 @@ export const Zone = ({ room = null, header = null, onRoomInfo }) => {
               </BusyLabel>
             </button>
           </div>
+
+          {!online && (
+            <div role='status' className='body-6 mb-4 flex items-start gap-3 rounded-2xl border border-amber-500/30 bg-amber-500/10 p-4 text-amber-800 dark:text-amber-300'>
+              <WifiSlashIcon size={20} weight='bold' aria-hidden='true' className='shrink-0' />
+              <p>You're offline. Drops will load when you reconnect.</p>
+            </div>
+          )}
+
+          {sharedIn && !room && (
+            <div className='mb-4 rounded-2xl border border-edge bg-surface p-4'>
+              <div className='flex items-start gap-3'>
+                <p className='body-6 flex-1 text-ink'>
+                  <span className='title-5'>Shared from another app.</span> It goes to people nearby, or send it to a room instead:
+                </p>
+                <button type='button' onClick={() => setSharedIn(false)} aria-label='Dismiss' className='rounded p-0.5 text-ink-muted hover:bg-raised'>
+                  <XIcon size={16} weight='bold' aria-hidden='true' />
+                </button>
+              </div>
+              <RoomEntry create={false} className='mt-3' {...sharedHandOff} />
+            </div>
+          )}
+
+          {iosTip && (
+            <div className='body-6 mb-4 flex items-start gap-3 rounded-2xl border border-edge bg-surface p-4 text-ink'>
+              <ExportIcon size={20} weight='bold' aria-hidden='true' className='shrink-0 text-brand' />
+              <p className='flex-1'>
+                Add Droplr to your Home Screen: tap <span className='title-5'>Share</span>, then <span className='title-5'>Add to Home Screen</span>.
+              </p>
+              <button
+                type='button'
+                onClick={() => {
+                  setIosTip(false);
+                  try {
+                    localStorage.setItem("droplr:ios-tip", "1");
+                  } catch {
+                    // private mode: it just shows again next time
+                  }
+                }}
+                aria-label='Dismiss'
+                className='rounded p-0.5 text-ink-muted hover:bg-raised'
+              >
+                <XIcon size={16} weight='bold' aria-hidden='true' />
+              </button>
+            </div>
+          )}
 
           {error && (
             <div role='alert' className='body-6 mb-4 flex items-start gap-3 rounded-2xl border border-red-500/30 bg-red-500/10 p-4 text-red-700 dark:text-red-300'>
