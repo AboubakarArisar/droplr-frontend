@@ -3,6 +3,7 @@ import {
   CheckIcon,
   CopyIcon,
   DownloadSimpleIcon,
+  EyeIcon,
   FileAudioIcon,
   FileCodeIcon,
   FileIcon,
@@ -19,6 +20,8 @@ import {
 } from "@phosphor-icons/react";
 import { BusyLabel } from "../../components/Spinner";
 import { ExpiryRing } from "./ExpiryRing";
+import { previewKind } from "./previewKind";
+import { linkify } from "../../linkify";
 
 const formatRemaining = (ms) => {
   if (ms <= 0) return "Expired";
@@ -53,12 +56,14 @@ const BADGES = {
 const Meta = ({ children }) => <span className='caption-5 text-ink-muted'>{children}</span>;
 
 /** One drop in the feed. `drop.fresh` plays the arrival animation; `drop.leaving` fades it out. */
-export const DropCard = ({ drop, distanceLabel, sizeLabel, mine, busy, deleting, onDownload, onDelete }) => {
+export const DropCard = ({ drop, distanceLabel, sizeLabel, mine, busy, deleting, onDownload, onPreview, onDelete }) => {
   const [copied, setCopied] = useState(false);
   const Icon = iconFor(drop);
   const badge = BADGES[drop.visibility] ?? BADGES.public;
   const BadgeIcon = badge.icon;
   const expired = drop.remainingTime <= 0;
+  // Encrypted files hide their type until opened, so they always offer a preview (F07 AC-6).
+  const canPreview = drop.kind === "file" && (drop.visibility !== "public" || previewKind(drop.mime, drop.filename));
 
   const copy = async () => {
     await navigator.clipboard.writeText(drop.content);
@@ -74,12 +79,26 @@ export const DropCard = ({ drop, distanceLabel, sizeLabel, mine, busy, deleting,
     >
       <div className='flex flex-wrap items-start gap-3 sm:flex-nowrap'>
         <ExpiryRing remaining={drop.remainingTime}>
-          <Icon size={20} weight='bold' aria-hidden='true' className={drop.kind === "text" ? "text-emerald-600 dark:text-emerald-400" : "text-brand"} />
+          {drop.thumbUrl ? (
+            <img src={drop.thumbUrl} alt='' className='h-9 w-9 rounded-full object-cover' />
+          ) : (
+            <Icon size={20} weight='bold' aria-hidden='true' className={drop.kind === "text" ? "text-emerald-600 dark:text-emerald-400" : "text-brand"} />
+          )}
         </ExpiryRing>
 
         <div className='min-w-0 flex-1'>
           {drop.kind === "text" ? (
-            <p className='body-6 max-h-48 overflow-y-auto whitespace-pre-wrap break-words text-ink'>{drop.content}</p>
+            <p className='body-6 max-h-48 overflow-y-auto whitespace-pre-wrap break-words text-ink'>
+              {linkify(drop.content).map((part, i) =>
+                part.href ? (
+                  <a key={i} href={part.href} target='_blank' rel='noopener noreferrer nofollow' className='text-brand underline underline-offset-2 hover:no-underline'>
+                    {part.href}
+                  </a>
+                ) : (
+                  part.text
+                )
+              )}
+            </p>
           ) : (
             <p className='title-4 break-all text-ink'>{drop.filename}</p>
           )}
@@ -117,14 +136,22 @@ export const DropCard = ({ drop, distanceLabel, sizeLabel, mine, busy, deleting,
             {copied ? "Copied" : "Copy"}
           </button>
         ) : (
+          <>
+          {canPreview && (
+            <button type='button' onClick={onPreview} disabled={busy || expired} className='btn btn-secondary button-sm'>
+              <EyeIcon size={16} weight='bold' aria-hidden='true' />
+              Preview
+            </button>
+          )}
           <button type='button' onClick={onDownload} disabled={busy || expired} className='btn btn-primary button-sm'>
             <BusyLabel
               busy={busy}
               idle={<><DownloadSimpleIcon size={16} weight='bold' aria-hidden='true' />{drop.visibility === "private" ? "Unlock and download" : "Download"}</>}
             >
-              {drop.visibility === "public" ? "Downloading" : "Decrypting"}
+              {drop.visibility === "public" ? "Loading" : "Decrypting"}
             </BusyLabel>
           </button>
+          </>
         )}
       </div>
       </div>

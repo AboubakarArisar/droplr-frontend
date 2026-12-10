@@ -12,9 +12,12 @@ import {
   deriveKey,
   encryptFile,
   encryptText,
+  fromB64url,
   generatePassword,
+  b64url,
   newSalt,
 } from "../crypto";
+import { makeThumb, thumbSrc } from "../thumbnail";
 import { useDropStream } from "../useDropStream";
 import { locate } from "../location";
 import { RoomEntry } from "../components/RoomEntry";
@@ -22,6 +25,7 @@ import { BusyLabel } from "../components/Spinner";
 import { Radar } from "./zone/Radar";
 import { DropCard } from "./zone/DropCard";
 import { Composer } from "./zone/Composer";
+import { Preview } from "./zone/Preview";
 
 const EXPIRY_TIME = config.expiryTime;
 const LOCATION_STORAGE_KEY = "droplr:last-location";
@@ -30,6 +34,10 @@ const MIME_PATTERN = /^[\w.+-]+\/[\w.+-]+$/;
 // Same list the server blocks for public files; for encrypted files we can only warn after decrypting.
 const RISKY_EXTENSIONS = ["exe", "bat", "cmd", "sh", "msi", "apk", "scr", "js", "html", "htm", "svg"];
 const LEAVE_MS = 450; // matches the card's fade out
+const MAX_BATCH = 10; // F07 AC-9
+const PARALLEL = 3;
+const PREVIEW_ASK_BYTES = 25 * 1024 * 1024; // F07 AC-8
+let queueSeq = 0;
 
 // { [dropId]: { token, exp } }; only the device that shared a drop can delete it.
 const readOwnerTokens = () => {
@@ -61,6 +69,8 @@ const toCard = (drop) => ({
   // public | private (password) | room (Private-room key, F05)
   visibility: drop.e2e === "room" ? "room" : drop.e2e ? "private" : "public",
   salt: drop.salt,
+  mime: drop.mime,
+  thumb: drop.thumb,
   size: drop.size,
   distance: drop.distance,
   expiresAt: drop.expiresAt,
@@ -70,7 +80,7 @@ const toCard = (drop) => ({
 const newestFirst = (a, b) => b.expiresAt - a.expiresAt;
 
 const formatSize = (bytes) =>
-  bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`;
+  bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1).replace(/\.0$/, "")} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`;
 
 const saveBlob = (blob, filename) => {
   const objectUrl = URL.createObjectURL(blob);
@@ -110,10 +120,11 @@ const useDialog = (open, onClose) => {
  * `header` sits above the screen; `onRoomInfo` gets fresh room info, or null once the room is gone.
  */
 export const Zone = ({ room = null, header = null, onRoomInfo }) => {
-  const [file, setFile] = useState(null);
-  const [uploading, setUploading] = useState(false);
-  const [progress, setProgress] = useState(0);
-  const [uploadStage, setUploadStage] = useState("");
+  // F07 AC-9: { id, file, status: waiting|working|done|error, stage, progress, error }
+  const [queue, setQueue] = useState([]);
+  const [running, setRunning] = useState(false);
+  const [composerMode, setComposerMode] = useState("file");
+  const [preview, setPreview] = useState(null); // { name, mime, bytes }
   const [drops, setDrops] = useState([]);
   const [error, setError] = useState(null);
   const [loadingFiles, setLoadingFiles] = useState(false);
@@ -124,11 +135,11 @@ export const Zone = ({ room = null, header = null, onRoomInfo }) => {
   const [visibility, setVisibility] = useState("public");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
-  const [downloadTarget, setDownloadTarget] = useState(null);
+  const [downloadTarget, setDownloadTarget] = useState(null); // { card, intent: "save" | "preview" }
   const [downloadPassword, setDownloadPassword] = useState("");
   const [lastSyncedAt, setLastSyncedAt] = useState(null);
   const [sheetOpen, setSheetOpen] = useState(false);
-  const uploadRef = useRef(null);
+  const aborts = useRef({}); // queue id → abort() of its running upload
   const knownIds = useRef(null); // null until the first load, so the first batch doesn't animate
   const location = useLocation();
 
@@ -188,11 +199,20 @@ export const Zone = ({ room = null, header = null, onRoomInfo }) => {
   );
 
   // Private-room texts arrive as ciphertext, from the list and from live events alike.
+  // F07 AC-2/AC-3: thumbnails are plain base64url, or encrypted with the room key.
   const readable = useCallback(
-    async (card) =>
-      privateRoom && card.kind === "text"
-        ? { ...card, content: await decryptText(room.key, card.content).catch(() => "⚠ Couldn't decrypt this text") }
-        : card,
+    async (card) => {
+      if (privateRoom && card.kind === "text") {
+        return { ...card, content: await decryptText(room.key, card.content).catch(() => "⚠ Couldn't decrypt this text") };
+      }
+      if (!card.thumb) return card;
+      try {
+        const bytes = fromB64url(card.thumb);
+        return { ...card, thumbUrl: thumbSrc(card.visibility === "room" ? (await decryptFile(room.key, bytes)).content : bytes) };
+      } catch {
+        return card; // a broken thumbnail just leaves the icon
+      }
+    },
     [privateRoom, room]
   );
 
@@ -253,13 +273,71 @@ export const Zone = ({ room = null, header = null, onRoomInfo }) => {
   const syncSilently = useCallback(() => fetchDrops(true), [fetchDrops]);
   const streamStatus = useDropStream(where, ready, { onEvent: handleEvent, onSync: syncSilently });
 
-  const handleUpload = async () => {
-    if (!file || !ready) return;
+  const patchItem = (id, patch) => setQueue((items) => items.map((item) => (item.id === id ? { ...item, ...patch } : item)));
 
-    if (file.size > config.maxFileSize - 64 * 1024) {
-      toast.error("Please upload a file smaller than 100 MB");
-      return;
+  /** F07 AC-9/AC-11: add picked, dropped or pasted files; at most 10 waiting at once. */
+  const addFiles = useCallback((files) => {
+    const list = [...files];
+    setQueue((items) => {
+      const free = MAX_BATCH - items.filter((item) => item.status !== "done").length;
+      if (list.length > free) toast.error(`Up to ${MAX_BATCH} files at a time`);
+      const added = list.slice(0, Math.max(0, free)).map((file) => {
+        if (file.size > config.maxFileSize - 64 * 1024) {
+          return { id: ++queueSeq, file, status: "error", progress: 0, error: "Over 100 MB" };
+        }
+        return { id: ++queueSeq, file, status: "waiting", progress: 0 };
+      });
+      return [...items.filter((item) => item.status !== "done"), ...added];
+    });
+  }, []);
+
+  const uploadOne = async (item, secret) => {
+    const { file } = item;
+    let created = null;
+    patchItem(item.id, { status: "working", progress: 0, error: null });
+    try {
+      let body = file;
+      let contentType = MIME_PATTERN.test(file.type) ? file.type : "application/octet-stream";
+      let meta = { name: file.name, mime: contentType, size: file.size };
+      const thumbPromise = secret?.kind === "password" ? null : makeThumb(file); // AC-4: none for password files
+
+      if (secret) {
+        patchItem(item.id, { stage: "Encrypting" });
+        body = await encryptFile(secret.key, { name: file.name, mime: contentType }, await file.arrayBuffer());
+        contentType = "application/octet-stream";
+        meta = secret.kind === "password" ? { e2e: "password", salt: secret.salt, size: body.byteLength } : { e2e: "room", size: body.byteLength };
+      }
+      const thumb = await thumbPromise;
+      if (thumb) meta.thumb = b64url(secret ? await encryptFile(secret.key, { name: "", mime: "image/webp" }, thumb) : thumb);
+
+      created = await api.createFile(where, meta);
+      saveOwnerToken(created.drop.id, created.ownerToken);
+      patchItem(item.id, { stage: "Uploading" });
+      const put = api.putWithProgress(created.uploadUrl, body, contentType, (progress) => patchItem(item.id, { progress }));
+      aborts.current[item.id] = put.abort;
+      await put.promise;
+      await api.confirmFile(created.drop.id, where, created.ownerToken);
+      patchItem(item.id, { status: "done", progress: 100, stage: null });
+      return true;
+    } catch (err) {
+      if (created) {
+        // Clean up the half-finished drop now instead of waiting for it to expire.
+        api.deleteDrop(created.drop.id, where, created.ownerToken).catch(() => {});
+        forgetOwnerToken(created.drop.id);
+      }
+      const cancelled = err.name === "AbortError";
+      patchItem(item.id, { status: "error", stage: null, error: cancelled ? "Cancelled" : err.message || "Upload failed" });
+      if (!cancelled) console.error(err);
+      return false;
+    } finally {
+      delete aborts.current[item.id];
     }
+  };
+
+  /** Uploads every waiting item, 3 at a time, with one visibility choice for the batch. */
+  const handleUpload = async () => {
+    const waiting = queue.filter((item) => item.status === "waiting");
+    if (!waiting.length || !ready || running) return;
 
     const isPrivate = visibility === "private" && !privateRoom;
     if (isPrivate && password.length < MIN_PASSWORD_LENGTH) {
@@ -267,59 +345,42 @@ export const Zone = ({ room = null, header = null, onRoomInfo }) => {
       return;
     }
 
-    setUploading(true);
-    setProgress(0);
+    setRunning(true);
     setError(null);
-    let created = null;
-
     try {
-      let body = file;
-      let contentType = MIME_PATTERN.test(file.type) ? file.type : "application/octet-stream";
-      let meta = { name: file.name, mime: contentType, size: file.size };
-
+      let secret = null;
       if (isPrivate) {
-        setUploadStage("Encrypting on your device");
+        // One key for the batch (one PBKDF2 run); every file still gets its own random IV.
         const salt = newSalt();
-        const key = await deriveKey(password, salt);
-        body = await encryptFile(key, { name: file.name, mime: contentType }, await file.arrayBuffer());
-        contentType = "application/octet-stream";
-        meta = { e2e: "password", salt, size: body.byteLength };
+        secret = { kind: "password", salt, key: await deriveKey(password, salt) };
       } else if (privateRoom) {
-        setUploadStage("Encrypting on your device");
-        body = await encryptFile(room.key, { name: file.name, mime: contentType }, await file.arrayBuffer());
-        contentType = "application/octet-stream";
-        meta = { e2e: "room", size: body.byteLength };
+        secret = { kind: "room", key: room.key };
       }
 
-      created = await api.createFile(where, meta);
-      saveOwnerToken(created.drop.id, created.ownerToken);
+      const pending = [...waiting];
+      let shared = 0;
+      const worker = async () => {
+        for (let item = pending.shift(); item; item = pending.shift()) if (await uploadOne(item, secret)) shared++;
+      };
+      await Promise.all(Array.from({ length: Math.min(PARALLEL, waiting.length) }, worker));
 
-      setUploadStage("Uploading");
-      uploadRef.current = api.putWithProgress(created.uploadUrl, body, contentType, setProgress);
-      await uploadRef.current.promise;
-      await api.confirmFile(created.drop.id, where, created.ownerToken);
-
-      setProgress(100);
-      setFile(null);
-      setPassword("");
-      setShowPassword(false);
-      setVisibility("public");
-      setSheetOpen(false);
-      toast.success(isPrivate || privateRoom ? "Encrypted and shared" : "Shared nearby");
-      fetchDrops(true);
+      if (shared) {
+        const what = shared === 1 ? "File" : `${shared} files`;
+        toast.success(secret ? `${what} encrypted and shared` : `${what} shared nearby`);
+        fetchDrops(true);
+      }
+      if (shared === waiting.length) {
+        setQueue((items) => items.filter((item) => item.status !== "done"));
+        setPassword("");
+        setShowPassword(false);
+        setVisibility("public");
+        setSheetOpen(false);
+      }
     } catch (err) {
-      if (created) {
-        // Clean up the half-finished drop now instead of waiting for it to expire.
-        api.deleteDrop(created.drop.id, where, created.ownerToken).catch(() => {});
-        forgetOwnerToken(created.drop.id);
-      }
-      if (err.name === "AbortError") toast("Upload cancelled");
-      else setError(err.message || "Upload failed");
-      console.error(err);
+      setError(err.message || "Upload failed");
+      waiting.forEach((item) => patchItem(item.id, { status: "error", error: "Not sent" }));
     } finally {
-      uploadRef.current = null;
-      setUploading(false);
-      setUploadStage("");
+      setRunning(false);
     }
   };
 
@@ -368,51 +429,57 @@ export const Zone = ({ room = null, header = null, onRoomInfo }) => {
     }
   };
 
-  /** Fetches ciphertext, decrypts it here, saves it. getKey runs alongside the download. */
-  const fetchAndSave = async (target, getKey) => {
-    setDownloadingFile(target._id);
-    setError(null);
-    try {
-      const url = await api.downloadUrl(target._id, where);
-      const [key, encrypted] = await Promise.all([
-        getKey(),
-        fetch(url).then((r) => {
-          if (!r.ok) throw new Error("Download failed");
-          return r.arrayBuffer();
-        }),
-      ]);
-      const { header: fileHeader, content } = await decryptFile(key, encrypted);
-      const extension = fileHeader.name.split(".").pop().toLowerCase();
-      if (
-        RISKY_EXTENSIONS.includes(extension) &&
-        !window.confirm(`"${fileHeader.name}" could run code on your device. Only open it if you trust the sender. Save it?`)
-      ) {
-        return;
-      }
-      saveBlob(new Blob([content], { type: fileHeader.mime }), fileHeader.name);
-    } catch (err) {
-      setError(err instanceof WrongPassword ? "Wrong password. Ask the sender to check it." : err.message || "Download failed");
-      console.error(err);
-    } finally {
-      setDownloadingFile(null);
-    }
+  /** Bytes of a drop, decrypted here for E2E drops. getKey runs alongside the download. */
+  const fetchBytes = async (card, getKey) => {
+    const url = await api.downloadUrl(card._id, where);
+    const [key, data] = await Promise.all([
+      getKey?.(),
+      fetch(url).then((r) => {
+        if (!r.ok) throw new Error("Download failed");
+        return r.arrayBuffer();
+      }),
+    ]);
+    if (!key) return { name: card.filename, mime: card.mime || "application/octet-stream", bytes: new Uint8Array(data) };
+    const { header: fileHeader, content } = await decryptFile(key, data);
+    return { name: fileHeader.name, mime: fileHeader.mime, bytes: content };
   };
 
-  const handleDownload = async (card) => {
-    if (card.visibility === "room") return fetchAndSave(card, async () => room.key);
-    if (card.visibility === "private") {
-      setDownloadPassword("");
-      setDownloadTarget(card);
+  const saveItem = (item) => {
+    const extension = item.name.split(".").pop().toLowerCase();
+    if (
+      RISKY_EXTENSIONS.includes(extension) &&
+      !window.confirm(`"${item.name}" could run code on your device. Only open it if you trust the sender. Save it?`)
+    ) {
       return;
     }
+    saveBlob(new Blob([item.bytes], { type: item.mime }), item.name);
+  };
+
+  const keyFor = (card, typed) =>
+    card.visibility === "room" ? async () => room.key : card.visibility === "private" ? () => deriveKey(typed, card.salt) : null;
+
+  /** intent "save" or "preview"; password files ask first, through the unlock dialog. */
+  const openDrop = async (card, intent, typed) => {
+    if (card.visibility === "private" && typed === undefined) {
+      setDownloadPassword("");
+      setDownloadTarget({ card, intent });
+      return;
+    }
+    if (intent === "preview" && card.size > PREVIEW_ASK_BYTES && !window.confirm(`This is ${formatSize(card.size)}. Preview anyway?`)) return;
 
     setDownloadingFile(card._id);
     setError(null);
     try {
-      // The link is an attachment, so the browser downloads it without leaving the page.
-      window.location.href = await api.downloadUrl(card._id, where);
+      if (intent === "save" && card.visibility === "public") {
+        // The link is an attachment, so the browser downloads it without leaving the page.
+        window.location.href = await api.downloadUrl(card._id, where);
+        return;
+      }
+      const item = await fetchBytes(card, keyFor(card, typed));
+      if (intent === "preview") setPreview(item);
+      else saveItem(item);
     } catch (err) {
-      setError(err.message || "Download failed");
+      setError(err instanceof WrongPassword ? "Wrong password. Ask the sender to check it." : err.message || "Download failed");
       console.error(err);
     } finally {
       setDownloadingFile(null);
@@ -422,12 +489,34 @@ export const Zone = ({ room = null, header = null, onRoomInfo }) => {
   const handlePrivateDownload = async (event) => {
     event.preventDefault();
     if (!downloadTarget || !downloadPassword) return;
-    const target = downloadTarget;
+    const { card, intent } = downloadTarget;
     const typed = downloadPassword;
     setDownloadTarget(null);
     setDownloadPassword("");
-    await fetchAndSave(target, () => deriveKey(typed, target.salt));
+    await openDrop(card, intent, typed);
   };
+
+  // F07 AC-11: paste a screenshot or text anywhere outside a field.
+  useEffect(() => {
+    const onPaste = (event) => {
+      if (event.target.closest?.("input, textarea, [contenteditable]")) return;
+      const images = [...event.clipboardData.files].filter((f) => f.type.startsWith("image/"));
+      const text = event.clipboardData.getData("text/plain");
+      if (!images.length && !text.trim()) return;
+      event.preventDefault();
+      const stamp = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" }).replace(/:/g, "-");
+      if (images.length) {
+        addFiles(images.map((f, i) => new File([f], `Pasted image ${stamp}${i ? ` (${i + 1})` : ""}.png`, { type: f.type })));
+        setComposerMode("file");
+      } else {
+        setTextContent((current) => (current ? `${current}\n${text}` : text));
+        setComposerMode("note");
+      }
+      if (window.matchMedia("(max-width: 1023px)").matches) setSheetOpen(true);
+    };
+    document.addEventListener("paste", onPaste);
+    return () => document.removeEventListener("paste", onPaste);
+  }, [addFiles]);
 
   const sheet = useDialog(sheetOpen, () => setSheetOpen(false));
   const passwordDialog = useDialog(Boolean(downloadTarget), () => setDownloadTarget(null));
@@ -479,9 +568,14 @@ export const Zone = ({ room = null, header = null, onRoomInfo }) => {
 
   const composerProps = {
     privateRoom,
+    mode: composerMode,
+    setMode: setComposerMode,
     upload: {
-      file,
-      setFile,
+      queue,
+      addFiles,
+      removeItem: (id) => setQueue((items) => items.filter((item) => item.id !== id)),
+      retryItem: (id) => patchItem(id, { status: "waiting", error: null, progress: 0 }),
+      cancelItem: (id) => aborts.current[id]?.(),
       visibility,
       setVisibility,
       password,
@@ -491,11 +585,8 @@ export const Zone = ({ room = null, header = null, onRoomInfo }) => {
         setPassword(generatePassword());
         setShowPassword(true);
       },
-      uploading,
-      progress,
-      stage: uploadStage,
+      running,
       onUpload: handleUpload,
-      onCancel: () => uploadRef.current?.abort(),
       maxSizeLabel: formatSize(config.maxFileSize),
     },
     note: { text: textContent, setText: setTextContent, sharing: sharingText, onShare: handleShareText },
@@ -604,7 +695,8 @@ export const Zone = ({ room = null, header = null, onRoomInfo }) => {
                   mine={Boolean(owned[drop._id])}
                   busy={downloadingFile === drop._id}
                   deleting={deletingId === drop._id}
-                  onDownload={() => handleDownload(drop)}
+                  onDownload={() => openDrop(drop, "save")}
+                  onPreview={() => openDrop(drop, "preview")}
                   onDelete={() => handleDelete(drop._id)}
                 />
               ))}
@@ -639,6 +731,12 @@ export const Zone = ({ room = null, header = null, onRoomInfo }) => {
         {sheetOpen && <Composer idPrefix='sheet' {...composerProps} />}
       </dialog>
 
+      <Preview
+        item={preview}
+        onClose={() => setPreview(null)}
+        onSave={() => saveItem(preview)}
+      />
+
       <dialog
         {...passwordDialog}
         aria-labelledby='unlock-title'
@@ -649,7 +747,7 @@ export const Zone = ({ room = null, header = null, onRoomInfo }) => {
             <LockKeyIcon size={20} weight='bold' aria-hidden='true' />
           </span>
           <h2 id='unlock-title' className='heading-6 mt-4'>
-            Unlock this file
+            {downloadTarget?.intent === "preview" ? "Unlock to preview" : "Unlock this file"}
           </h2>
           <p className='body-6 mt-2 text-ink-muted'>
             Enter the password from the sender. The file is decrypted on this device; its name appears once it is unlocked.

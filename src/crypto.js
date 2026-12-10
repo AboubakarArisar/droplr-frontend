@@ -16,7 +16,7 @@ export const b64url = (bytes) => {
   return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 };
 
-const fromB64url = (s) =>
+export const fromB64url = (s) =>
   Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
 
 export const newSalt = () => b64url(crypto.getRandomValues(new Uint8Array(16)));
