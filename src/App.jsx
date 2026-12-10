@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
+import { RoomEntry } from "./components/RoomEntry";
 
 const LOCATION_STORAGE_KEY = "droplr:last-location";
 
@@ -239,6 +240,9 @@ const App = () => {
                 Watch demo
               </a>
             </div>
+
+            {/* F05 AC-7: the second way in, for when location fails or isn't wanted. */}
+            <RoomEntry className='mt-5 max-w-xl' />
 
             <div className='mt-9 grid max-w-xl gap-4 border-t border-[color:var(--line)] pt-7 sm:grid-cols-3'>
               {[

@@ -58,3 +58,17 @@ test("generated passwords are long, readable and unique", () => {
 test("salts are 16 random bytes in base64url (what the API accepts)", () => {
   assert.match(newSalt(), /^[A-Za-z0-9_-]{22}$/);
 });
+
+test("room keys encrypt text and files; another room's key can't read them", async () => {
+  const { newRoomKey, importRoomKey, encryptText, decryptText } = await import("./crypto.js");
+  const raw = newRoomKey();
+  assert.match(raw, /^[A-Za-z0-9_-]{43}$/);
+  const key = await importRoomKey(raw);
+  const long = "é".repeat(10_000); // the largest text drop, 20 KB of UTF-8
+  const sealed = await encryptText(key, long);
+  assert.match(sealed, /^[A-Za-z0-9_-]+$/);
+  assert.ok(sealed.length < 60_000); // what the API accepts
+  assert.equal(await decryptText(key, sealed), long);
+  await assert.rejects(decryptText(await importRoomKey(newRoomKey()), sealed), WrongPassword);
+  await assert.rejects(importRoomKey("too-short"));
+});

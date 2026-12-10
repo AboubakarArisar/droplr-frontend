@@ -9,8 +9,12 @@ const ITERATIONS = 600_000;
 
 export class WrongPassword extends Error {}
 
-export const b64url = (bytes) =>
-  btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+// Loop instead of String.fromCharCode(...bytes): spreading ~50 KB of ciphertext overflows the stack.
+export const b64url = (bytes) => {
+  let binary = "";
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+};
 
 const fromB64url = (s) =>
   Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
@@ -84,3 +88,20 @@ export function generatePassword() {
 }
 
 export const MIN_PASSWORD_LENGTH = 10;
+
+// Spec F10 AC-2 / F05: a Private room's key is 256 random bits, made in the host's browser and
+// shared only in the link fragment (#k=...), which browsers never send to a server.
+export const newRoomKey = () => b64url(crypto.getRandomValues(new Uint8Array(32)));
+
+export async function importRoomKey(encoded) {
+  const raw = fromB64url(encoded);
+  if (raw.length !== 32) throw new Error("Invalid room key");
+  return crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["encrypt", "decrypt"]);
+}
+
+/** Text drops in Private rooms: same DRP1 format, sent as base64url. */
+export const encryptText = async (key, text) =>
+  b64url(await encryptFile(key, { name: "", mime: "text/plain" }, new TextEncoder().encode(text)));
+
+export const decryptText = async (key, encoded) =>
+  new TextDecoder().decode((await decryptFile(key, fromB64url(encoded))).content);

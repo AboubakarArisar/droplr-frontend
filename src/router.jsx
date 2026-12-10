@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { BrowserRouter, Routes, Route, useLocation } from "react-router-dom";
 import App from "./App";
 import { Zone } from "./pages/Zone";
+import { Room } from "./pages/Room";
 import { Header } from "./components/Header";
 import { Footer } from "./components/Footer";
 import Features from "./pages/Features";
@@ -28,6 +29,7 @@ export const AppRouter = () => {
         <Routes>
           <Route path='/' element={<App />} />
           <Route path='/zone' element={<Zone />} />
+          <Route path='/r/:code' element={<Room />} />
           <Route path='/features' element={<Features />} />
           <Route path='/how' element={<How />} />
           <Route path='/security' element={<Security />} />

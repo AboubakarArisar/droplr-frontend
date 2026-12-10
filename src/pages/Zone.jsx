@@ -7,8 +7,10 @@ import {
   MIN_PASSWORD_LENGTH,
   WrongPassword,
   decryptFile,
+  decryptText,
   deriveKey,
   encryptFile,
+  encryptText,
   generatePassword,
   newSalt,
 } from "../crypto";
@@ -50,7 +52,8 @@ const toCard = (drop) => ({
   kind: drop.kind,
   content: drop.text,
   filename: drop.e2e ? "Encrypted file" : drop.name,
-  visibility: drop.e2e ? "private" : "public",
+  // public | private (password) | room (Private-room key, F05)
+  visibility: drop.e2e === "room" ? "room" : drop.e2e ? "private" : "public",
   salt: drop.salt,
   size: drop.size,
   distance: drop.distance,
@@ -72,7 +75,11 @@ const saveBlob = (blob, filename) => {
   setTimeout(() => URL.revokeObjectURL(objectUrl), 10_000);
 };
 
-export const Zone = () => {
+/**
+ * Nearby zone, or a room when `room` is given ({ code, mode, key? }, F05).
+ * `header` replaces the zone banner; `onRoomInfo` gets fresh room info, or null once the room is gone.
+ */
+export const Zone = ({ room = null, header = null, onRoomInfo }) => {
   const [file, setFile] = useState(null);
   const [uploading, setUploading] = useState(false);
   const [progress, setProgress] = useState(0);
@@ -111,6 +118,9 @@ export const Zone = () => {
     () => ({ lat: latitude, lng: longitude, acc: accuracy }),
     [latitude, longitude, accuracy]
   );
+  const where = useMemo(() => (room ? { room: room.code } : loc), [room, loc]);
+  const privateRoom = room?.mode === "private";
+  const ready = Boolean(room || (latitude && longitude));
 
   useEffect(() => {
     const tick = (cards) =>
@@ -132,6 +142,7 @@ export const Zone = () => {
   };
 
   const formatDistance = (distance) => {
+    if (room) return "In this room";
     if (distance < 1000) return `${distance}m away`;
     return `${(distance / 1000).toFixed(1)}km away`;
   };
@@ -149,39 +160,51 @@ export const Zone = () => {
     if (!silent) setLoadingFiles(true);
 
     try {
-      const cards = (await api.listDrops(loc)).map(toCard);
+      const data = await api.listDrops(where);
+      let cards = data.drops.map(toCard);
+      if (privateRoom) {
+        cards = await Promise.all(
+          cards.map(async (card) =>
+            card.kind === "text"
+              ? { ...card, content: await decryptText(room.key, card.content).catch(() => "⚠ Couldn't decrypt this text") }
+              : card
+          )
+        );
+      }
+      if (data.room) onRoomInfo?.(data.room);
       setNearbyFiles(cards.filter((card) => card.kind === "file"));
       setNearbyTexts(cards.filter((card) => card.kind === "text"));
       setLastSyncedAt(new Date());
       if (!silent) setError(null);
     } catch (err) {
-      setError("Couldn't load nearby shares");
+      if (room && err.code === "ROOM_NOT_FOUND") onRoomInfo?.(null);
+      else setError("Couldn't load nearby shares");
       console.error(err);
     } finally {
       if (!silent) setLoadingFiles(false);
     }
-  }, [loc]);
+  }, [where, room, privateRoom, onRoomInfo]);
 
   useEffect(() => {
-    if (latitude && longitude) fetchDrops();
-  }, [fetchDrops, latitude, longitude]);
+    if (ready) fetchDrops();
+  }, [fetchDrops, ready]);
 
   useEffect(() => {
-    if (!latitude || !longitude) return;
+    if (!ready) return;
 
     const refreshTimer = setInterval(() => fetchDrops(true), 15000);
     return () => clearInterval(refreshTimer);
-  }, [fetchDrops, latitude, longitude]);
+  }, [fetchDrops, ready]);
 
   const handleUpload = async () => {
-    if (!file || !latitude || !longitude) return;
+    if (!file || !ready) return;
 
     if (file.size > config.maxFileSize - 64 * 1024) {
       toast.error("Please upload a file smaller than 100 MB");
       return;
     }
 
-    const isPrivate = visibility === "private";
+    const isPrivate = visibility === "private" && !privateRoom;
     if (isPrivate && password.length < MIN_PASSWORD_LENGTH) {
       toast.error(`Private files need a password of at least ${MIN_PASSWORD_LENGTH} characters`);
       return;
@@ -204,27 +227,32 @@ export const Zone = () => {
         body = await encryptFile(key, { name: file.name, mime: contentType }, await file.arrayBuffer());
         contentType = "application/octet-stream";
         meta = { e2e: "password", salt, size: body.byteLength };
+      } else if (privateRoom) {
+        setUploadStage("Encrypting on your device");
+        body = await encryptFile(room.key, { name: file.name, mime: contentType }, await file.arrayBuffer());
+        contentType = "application/octet-stream";
+        meta = { e2e: "room", size: body.byteLength };
       }
 
-      created = await api.createFile(loc, meta);
+      created = await api.createFile(where, meta);
       saveOwnerToken(created.drop.id, created.ownerToken);
 
       setUploadStage("Uploading");
       uploadRef.current = api.putWithProgress(created.uploadUrl, body, contentType, setProgress);
       await uploadRef.current.promise;
-      await api.confirmFile(created.drop.id, loc, created.ownerToken);
+      await api.confirmFile(created.drop.id, where, created.ownerToken);
 
       setProgress(100);
       setFile(null);
       setPassword("");
       setShowPassword(false);
       setVisibility("public");
-      toast.success(isPrivate ? "Encrypted file dropped into the zone" : "File dropped into the zone");
+      toast.success(isPrivate || privateRoom ? "Encrypted file dropped into the zone" : "File dropped into the zone");
       fetchDrops();
     } catch (err) {
       if (created) {
         // Clean up the half-finished drop now instead of waiting for it to expire.
-        api.deleteDrop(created.drop.id, loc, created.ownerToken).catch(() => {});
+        api.deleteDrop(created.drop.id, where, created.ownerToken).catch(() => {});
         forgetOwnerToken(created.drop.id);
       }
       if (err.name === "AbortError") toast("Upload cancelled");
@@ -242,7 +270,7 @@ export const Zone = () => {
   const handleShareText = async () => {
     const trimmedText = textContent.trim();
 
-    if (!trimmedText || !latitude || !longitude) return;
+    if (!trimmedText || !ready) return;
 
     if (trimmedText.length > 10000) {
       toast.error("Text must be 10,000 characters or fewer");
@@ -253,7 +281,10 @@ export const Zone = () => {
     setError(null);
 
     try {
-      const { drop, ownerToken } = await api.createText(loc, trimmedText);
+      const { drop, ownerToken } = await api.createText(
+        where,
+        privateRoom ? { ciphertext: await encryptText(room.key, trimmedText) } : trimmedText
+      );
       saveOwnerToken(drop.id, ownerToken);
       setTextContent("");
       toast.success("Text shared into the zone");
@@ -271,7 +302,7 @@ export const Zone = () => {
     setError(null);
 
     try {
-      await api.deleteDrop(id, loc, readOwnerTokens()[id]?.token);
+      await api.deleteDrop(id, where, readOwnerTokens()[id]?.token);
       forgetOwnerToken(id);
       setNearbyTexts((cards) => cards.filter((card) => card._id !== id));
       setNearbyFiles((cards) => cards.filter((card) => card._id !== id));
@@ -285,6 +316,7 @@ export const Zone = () => {
   };
 
   const handleDownload = async (currentFile) => {
+    if (currentFile.visibility === "room") return fetchAndSave(currentFile, async () => room.key);
     if (currentFile.visibility === "private") {
       setDownloadTarget(currentFile);
       setShowPasswordPrompt(true);
@@ -296,7 +328,7 @@ export const Zone = () => {
     setError(null);
     try {
       // The link is an attachment, so the browser downloads it without leaving the page.
-      window.location.href = await api.downloadUrl(currentFile._id, loc);
+      window.location.href = await api.downloadUrl(currentFile._id, where);
     } catch (err) {
       setError(err.message || "Error downloading file");
       console.error(err);
@@ -305,17 +337,15 @@ export const Zone = () => {
     }
   };
 
-  const handlePrivateDownload = async () => {
-    if (!downloadTarget) return;
-
-    setDownloadingFile(downloadTarget._id);
-    setShowPasswordPrompt(false);
+  /** Fetches ciphertext, decrypts it here, saves it. getKey runs alongside the download. */
+  const fetchAndSave = async (target, getKey) => {
+    setDownloadingFile(target._id);
     setError(null);
 
     try {
-      const url = await api.downloadUrl(downloadTarget._id, loc);
+      const url = await api.downloadUrl(target._id, where);
       const [key, encrypted] = await Promise.all([
-        deriveKey(downloadPassword, downloadTarget.salt),
+        getKey(),
         fetch(url).then((r) => {
           if (!r.ok) throw new Error("Download failed");
           return r.arrayBuffer();
@@ -335,9 +365,18 @@ export const Zone = () => {
       console.error(err);
     } finally {
       setDownloadingFile(null);
-      setDownloadTarget(null);
-      setDownloadPassword("");
     }
+  };
+
+  const handlePrivateDownload = async () => {
+    if (!downloadTarget) return;
+
+    const target = downloadTarget;
+    const typed = downloadPassword;
+    setShowPasswordPrompt(false);
+    setDownloadTarget(null);
+    setDownloadPassword("");
+    await fetchAndSave(target, () => deriveKey(typed, target.salt));
   };
 
   const handleDragOver = (e) => {
@@ -388,7 +427,7 @@ export const Zone = () => {
     return iconMap[extension] || iconMap.default;
   };
 
-  if (!latitude || !longitude) {
+  if (!ready) {
     return (
       <div className='mx-auto flex min-h-[70vh] w-full max-w-3xl items-center px-6 py-14'>
         <div className='glass-panel w-full rounded-2xl p-8 text-center md:p-12'>
@@ -428,6 +467,7 @@ export const Zone = () => {
     <div className='min-h-screen'>
       <Toaster />
       <main className='mx-auto flex-1 max-w-7xl px-4 py-5 md:px-8 md:py-7'>
+        {header ?? (
         <div className='mb-5 rounded-2xl border border-[color:var(--line)] bg-white/85 px-4 py-3 shadow-sm md:px-5'>
           <div className='flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between'>
             <div className='min-w-0'>
@@ -458,6 +498,7 @@ export const Zone = () => {
             </div>
           </div>
         </div>
+        )}
 
         <div className='grid grid-cols-1 gap-6 lg:grid-cols-[0.95fr_1.05fr]'>
           <div className='glass-panel rounded-2xl p-6 md:p-8'>
@@ -515,6 +556,11 @@ export const Zone = () => {
               </div>
             </div>
 
+            {privateRoom ? (
+              <p className='mt-5 rounded-xl bg-slate-900 px-4 py-3 text-sm font-semibold text-white'>
+                🔒 Files and text in this room are encrypted on your device with the room key.
+              </p>
+            ) : (
             <div className='mt-5 grid gap-4'>
               <div className='grid gap-2'>
                 <label className='text-sm font-semibold text-slate-700'>
@@ -565,6 +611,7 @@ export const Zone = () => {
                 </div>
               )}
             </div>
+            )}
 
             {uploading && (
               <div className='mt-6 space-y-3 rounded-xl border border-blue-200 bg-blue-50 p-4'>
@@ -842,13 +889,15 @@ export const Zone = () => {
                             </h3>
                             <span
                               className={`rounded-full px-3 py-1 text-xs font-semibold uppercase tracking-[0.15em] ${
-                                currentFile.visibility === "private"
+                                currentFile.visibility !== "public"
                                   ? "bg-slate-900 text-white"
                                   : "bg-green-100 text-green-800"
                               }`}
                             >
-                              {currentFile.visibility === "private"
+                              {currentFile.visibility !== "public"
                                 ? "🔒 End-to-end encrypted"
+                                : room
+                                ? "Open room · not end-to-end encrypted"
                                 : "Visible to anyone nearby"}
                             </span>
                           </div>
