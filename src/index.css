@@ -1,12 +1,12 @@
 @import "tailwindcss";
-@import "@fontsource-variable/geist/wght.css"; /* self hosted (F06 AC-12); upright only, no italics */
+@import "@fontsource-variable/manrope/wght.css"; /* self hosted (F06 AC-12); buildspace-style type, upright only */
 
 @custom-variant dark (&:where(.dark, .dark *));
 
 /* ---------- F06 design tokens (landing page design skill, Part B) ---------- */
 
 @theme inline {
-  --font-sans: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "Manrope Variable", ui-sans-serif, system-ui, sans-serif;
   --color-canvas: var(--canvas);
   --color-subtle: var(--subtle);
   --color-surface: var(--surface);
@@ -76,32 +76,32 @@ html.dark {
 }
 
 /* Named text styles (skill B1). Use these instead of loose size + weight pairs. */
-@utility heading-1 { @apply text-6xl font-semibold tracking-tight; }
-@utility heading-2 { @apply text-5xl font-semibold tracking-tight; }
-@utility heading-3 { @apply text-4xl font-semibold tracking-tight; }
-@utility heading-4 { @apply text-3xl font-semibold tracking-tight; }
-@utility heading-5 { @apply text-2xl font-semibold; }
-@utility heading-6 { @apply text-xl font-semibold; }
-@utility title-1 { @apply text-xl font-medium; }
-@utility title-2 { @apply text-lg font-medium; }
-@utility title-3 { @apply text-base font-medium; }
-@utility title-4 { @apply text-sm font-medium; }
-@utility title-5 { @apply text-xs font-medium; }
-@utility body-1 { @apply text-base font-semibold; }
-@utility body-2 { @apply text-base font-medium; }
-@utility body-3 { @apply text-base font-normal; }
-@utility body-4 { @apply text-sm font-semibold; }
-@utility body-5 { @apply text-sm font-medium; }
-@utility body-6 { @apply text-sm font-normal; }
-@utility button-lg { @apply text-lg font-semibold; }
-@utility button-md { @apply text-base font-semibold; }
-@utility button-sm { @apply text-sm font-semibold; }
-@utility button-xsm { @apply text-xs font-semibold; }
-@utility caption-1 { @apply text-sm font-medium; }
-@utility caption-2 { @apply text-sm font-normal; }
-@utility caption-3 { @apply text-xs font-semibold; }
-@utility caption-4 { @apply text-xs font-medium; }
-@utility caption-5 { @apply text-xs font-normal; }
+@utility heading-1 { @apply text-6xl font-extrabold lowercase leading-none tracking-[-0.04em]; }
+@utility heading-2 { @apply text-5xl font-extrabold lowercase leading-none tracking-[-0.04em]; }
+@utility heading-3 { @apply text-4xl font-extrabold lowercase leading-[1.05] tracking-[-0.04em]; }
+@utility heading-4 { @apply text-3xl font-extrabold lowercase leading-[1.1] tracking-[-0.035em]; }
+@utility heading-5 { @apply text-2xl font-extrabold lowercase leading-tight tracking-[-0.03em]; }
+@utility heading-6 { @apply text-xl font-extrabold lowercase leading-tight tracking-[-0.025em]; }
+@utility title-1 { @apply text-xl font-bold tracking-[-0.01em]; }
+@utility title-2 { @apply text-lg font-bold tracking-[-0.01em]; }
+@utility title-3 { @apply text-base font-bold; }
+@utility title-4 { @apply text-sm font-bold; }
+@utility title-5 { @apply text-xs font-bold; }
+@utility body-1 { @apply text-base font-bold leading-[1.4]; }
+@utility body-2 { @apply text-base font-semibold leading-[1.4]; }
+@utility body-3 { @apply text-base font-medium leading-[1.4]; }
+@utility body-4 { @apply text-sm font-bold leading-[1.4]; }
+@utility body-5 { @apply text-sm font-semibold leading-[1.4]; }
+@utility body-6 { @apply text-sm font-medium leading-[1.4]; }
+@utility button-lg { @apply text-lg font-bold; }
+@utility button-md { @apply text-base font-bold; }
+@utility button-sm { @apply text-sm font-bold; }
+@utility button-xsm { @apply text-xs font-bold; }
+@utility caption-1 { @apply text-sm font-semibold; }
+@utility caption-2 { @apply text-sm font-medium; }
+@utility caption-3 { @apply text-xs font-bold; }
+@utility caption-4 { @apply text-xs font-semibold; }
+@utility caption-5 { @apply text-xs font-medium; }
 
 /* Hero heading: the one place a gradient is allowed, on text only (B5). */
 @utility hero-gradient {

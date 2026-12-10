@@ -77,7 +77,7 @@ export const DropCard = ({ drop, distanceLabel, sizeLabel, mine, busy, deleting,
         drop.fresh ? "animate-drop-in" : ""
       } ${drop.leaving ? "scale-95 opacity-0" : ""}`}
     >
-      <div className='flex flex-wrap items-start gap-3 sm:flex-nowrap'>
+      <div className='flex flex-wrap items-start gap-3 xl:flex-nowrap'>
         <ExpiryRing remaining={drop.remainingTime}>
           {drop.thumbUrl ? (
             <img src={drop.thumbUrl} alt='' className='h-9 w-9 rounded-full object-cover' />
@@ -119,7 +119,7 @@ export const DropCard = ({ drop, distanceLabel, sizeLabel, mine, busy, deleting,
           </div>
         </div>
 
-      <div className='flex w-full shrink-0 justify-end gap-2 sm:w-auto sm:self-center'>
+      <div className='flex w-full shrink-0 justify-end gap-2 xl:w-auto xl:self-center'>
         {mine && (
           <button
             type='button'
