@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { ThemeToggle } from "./ThemeToggle";
-import { DownloadSimpleIcon } from "@phosphor-icons/react";
+import { DownloadSimpleIcon, HeartIcon } from "@phosphor-icons/react";
 import { useInstall } from "../install";
 
 const LINKS = [
@@ -96,6 +96,15 @@ export const Header = () => {
             ))}
           </ul>
 
+          <Link
+            to='/support'
+            aria-label='Support Droplr'
+            aria-current={pathname === "/support" ? "page" : undefined}
+            className='group btn button-sm px-2.5 text-pink-500 hover:bg-pink-500/10'
+          >
+            <HeartIcon size={18} weight='fill' aria-hidden='true' className='motion-safe:group-hover:animate-[heartbeat_0.8s_ease-in-out]' />
+            <span className='hidden text-ink lg:inline'>Support</span>
+          </Link>
           <ThemeToggle />
           <InstallButton />
 
@@ -126,7 +135,7 @@ export const Header = () => {
         }`}
       >
         <ul className='flex flex-col gap-2'>
-          {[...LINKS, { to: "/zone", label: "Start sharing" }].map((link, i) => (
+          {[...LINKS, { to: "/support", label: "Support Droplr" }, { to: "/zone", label: "Start sharing" }].map((link, i) => (
             <li
               key={link.to}
               style={{ transitionDelay: open ? `${Math.min(i * 60, 400)}ms` : "0ms" }}

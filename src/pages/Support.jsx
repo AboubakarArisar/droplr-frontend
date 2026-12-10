@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { ArrowSquareOutIcon, BankIcon, CheckIcon, CopyIcon, HeartIcon } from "@phosphor-icons/react";
+import { ArrowSquareOutIcon, CheckIcon, CopyIcon, HeartIcon } from "@phosphor-icons/react";
 
 // F13 AC-6: every payment detail lives here. Leave a field empty to hide it.
 const SUPPORT = {
@@ -68,18 +68,19 @@ const Support = () => (
 
     {hasBank && (
       <section className='mt-6 rounded-2xl border border-edge bg-subtle p-6'>
-        <h2 className='heading-6 flex items-center gap-2 text-ink'>
-          <BankIcon size={20} weight='bold' aria-hidden='true' className='text-brand' />
-          Send from Pakistan
+        <h2 className='heading-6 flex items-center gap-3 text-ink'>
+          <span className='grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-white p-1.5'>
+            <img src='/jazzcash.svg' alt='' width='32' height='25' className='h-auto w-full' />
+          </span>
+          Send with JazzCash
         </h2>
-        <p className='body-6 mt-2 text-ink-muted'>
-          Send from any bank app, JazzCash or Easypaisa.
+        <p className='body-6 mt-3 text-ink-muted'>
+          From the JazzCash app, or from any bank app to a JazzCash account.
           {bank.title && <> Account title: <span className='text-ink'>{bank.title}</span>.</>}
-          {bank.name && <> Wallet: <span className='text-ink'>{bank.name}</span>.</>}
         </p>
         <div className='mt-5 grid gap-3'>
           <CopyRow label='IBAN' value={bank.iban} />
-          <CopyRow label='Account or wallet number' value={bank.account} />
+          <CopyRow label='JazzCash number' value={bank.account} />
         </div>
       </section>
     )}

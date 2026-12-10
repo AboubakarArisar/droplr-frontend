@@ -224,6 +224,7 @@ html.dark .text-brand { color: #60a5fa; }
 }
 .animate-drop-in { animation: drop-in 500ms var(--ease-brand) both, drop-glow 2s var(--ease-brand) 300ms both; }
 @keyframes sheet-up { from { transform: translateY(100%); } to { transform: none; } }
+@keyframes heartbeat { 0%, 100% { transform: scale(1); } 30% { transform: scale(1.25); } 60% { transform: scale(0.95); } }
 
 /* Custom cursor (mouse and trackpad only): a soft rounded arrow in the brand blue with a white
    edge, readable on dark and light. Links and buttons keep the hand, fields keep the I-beam. */
