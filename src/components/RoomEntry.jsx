@@ -12,6 +12,7 @@ export const RoomEntry = ({ create = true, autoFocus = false, className = "", on
   const navigate = useNavigate();
   const [code, setCode] = useState("");
   const [creating, setCreating] = useState(null);
+  const [hostOnly, setHostOnly] = useState(false); // F08 AC-2
   const [error, setError] = useState(null);
 
   const cleanCode = code.toUpperCase().replace(/[^0-9A-Z]/g, "");
@@ -30,7 +31,7 @@ export const RoomEntry = ({ create = true, autoFocus = false, className = "", on
     setCreating(mode);
     setError(null);
     try {
-      const room = await api.createRoom(mode);
+      const room = await api.createRoom(mode, hostOnly);
       // Private: the key exists only in this link's fragment, which is never sent to a server.
       onJoin?.();
       navigate(mode === "private" ? `/r/${room.code}${search}#k=${newRoomKey()}` : `/r/${room.code}${search}`);
@@ -91,6 +92,10 @@ export const RoomEntry = ({ create = true, autoFocus = false, className = "", on
           >
             <BusyLabel busy={creating === "open"} idle="Open room (join by typed code)">Creating room</BusyLabel>
           </button>
+          <label className='flex w-full cursor-pointer items-center gap-2 text-ink-muted'>
+            <input type='checkbox' checked={hostOnly} onChange={(e) => setHostOnly(e.target.checked)} className='h-4 w-4 accent-brand' />
+            Only I can post in the new room
+          </label>
         </div>
       )}
     </div>

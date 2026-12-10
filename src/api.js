@@ -19,12 +19,25 @@ const query = (where) =>
 
 const placeBody = (where) => (where.room ? { room: where.room } : { lat: where.lat, lng: where.lng });
 
-async function call(path, { method = "GET", body, token } = {}) {
+// F08 AC-1: the room's host token lives on the device that created the room.
+const hostKey = (code) => `droplr:host:${code}`;
+export const hostTokenFor = (code) => {
+  try {
+    return code ? localStorage.getItem(hostKey(code)) : null;
+  } catch {
+    return null;
+  }
+};
+
+/** `room`: a room code; its host token (if this device has one) goes along. */
+async function call(path, { method = "GET", body, token, room } = {}) {
+  const hostToken = hostTokenFor(room);
   const response = await fetch(`${config.apiUrl}${path}`, {
     method,
     headers: {
       ...(body ? { "Content-Type": "application/json" } : {}),
       ...(token ? { "X-Owner-Token": token } : {}),
+      ...(hostToken ? { "X-Host-Token": hostToken } : {}),
     },
     body: body ? JSON.stringify(body) : undefined,
   });
@@ -37,18 +50,19 @@ async function call(path, { method = "GET", body, token } = {}) {
 export const streamUrl = (where) => `${config.apiUrl.replace(/^http/, "ws")}/ws?${query(where)}`;
 
 /** Returns { drops, room? }; room is the latest room info (its expiry moves with activity). */
-export const listDrops = (where) => call(`/drops?${query(where)}`);
+export const listDrops = (where) => call(`/drops?${query(where)}`, { room: where.room });
 
 /** text: plaintext, or { ciphertext } for Private rooms. */
 export const createText = (where, text) =>
   call("/drops/text", {
     method: "POST",
+    room: where.room,
     body: { ...placeBody(where), ...(typeof text === "string" ? { text } : { e2e: "room", ciphertext: text.ciphertext }) },
   });
 
 /** meta: { name, mime, size }, { e2e: "password", salt, size } or { e2e: "room", size } */
 export const createFile = (where, meta) =>
-  call("/drops/file", { method: "POST", body: { ...placeBody(where), ...meta } });
+  call("/drops/file", { method: "POST", room: where.room, body: { ...placeBody(where), ...meta } });
 
 export const confirmFile = (id, where, token) =>
   call(`/drops/${id}/confirm?${query(where)}`, { method: "POST", token });
@@ -57,12 +71,34 @@ export const downloadUrl = (id, where) =>
   call(`/drops/${id}/download?${query(where)}`, { method: "POST" }).then((d) => d.url);
 
 export const deleteDrop = (id, where, token) =>
-  call(`/drops/${id}?${query(where)}`, { method: "DELETE", token });
+  call(`/drops/${id}?${query(where)}`, { method: "DELETE", token, room: where.room });
 
-export const createRoom = (mode) =>
-  call("/rooms", { method: "POST", body: { mode } }).then((d) => d.room);
+export const createRoom = async (mode, hostOnly = false) => {
+  const { room, hostToken } = await call("/rooms", { method: "POST", body: { mode, hostOnly } });
+  try {
+    localStorage.setItem(hostKey(room.code), hostToken);
+  } catch {
+    // private mode: the room works, this device just isn't its host after a reload
+  }
+  return room;
+};
 
-export const getRoom = (code) => call(`/rooms/${encodeURIComponent(code)}`).then((d) => d.room);
+/** Room info plus `host`: true when this device holds the room's host token. */
+export const getRoom = (code) =>
+  call(`/rooms/${encodeURIComponent(code)}`, { room: code }).then((d) => ({ ...d.room, host: d.host }));
+
+/** F08 host controls. patch: { hostOnly?, pinnedDropId? } */
+export const updateRoom = (code, patch) =>
+  call(`/rooms/${encodeURIComponent(code)}`, { method: "PATCH", body: patch, room: code }).then((d) => d.room);
+
+export const endRoom = async (code) => {
+  await call(`/rooms/${encodeURIComponent(code)}`, { method: "DELETE", room: code });
+  try {
+    localStorage.removeItem(hostKey(code));
+  } catch {
+    // nothing to clean up
+  }
+};
 
 /** PUT to a presigned R2 URL with progress. Returns { promise, abort }. */
 export function putWithProgress(url, body, contentType, onProgress) {

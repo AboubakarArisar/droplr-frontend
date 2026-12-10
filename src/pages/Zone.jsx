@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import toast, { Toaster } from "react-hot-toast";
-import { ArrowClockwiseIcon, ExportIcon, LockKeyIcon, PlusIcon, WarningCircleIcon, WifiSlashIcon, XIcon } from "@phosphor-icons/react";
+import { ArrowClockwiseIcon, ExportIcon, LockKeyIcon, MegaphoneIcon, PlusIcon, WarningCircleIcon, WifiSlashIcon, XIcon } from "@phosphor-icons/react";
 import { config } from "../config";
 import * as api from "../api";
 import {
@@ -72,6 +72,7 @@ const toCard = (drop) => ({
   salt: drop.salt,
   mime: drop.mime,
   thumb: drop.thumb,
+  downloads: drop.downloads, // F08: host only
   size: drop.size,
   distance: drop.distance,
   expiresAt: drop.expiresAt,
@@ -120,7 +121,8 @@ const useDialog = (open, onClose) => {
  * Nearby zone, or a room when `room` is given ({ code, mode, key? }, F05).
  * `header` sits above the screen; `onRoomInfo` gets fresh room info, or null once the room is gone.
  */
-export const Zone = ({ room = null, header = null, onRoomInfo }) => {
+export const Zone = ({ room = null, header = null, onRoomInfo, host = false, hostOnly = false, pinnedId = null }) => {
+  const canPost = !(room && hostOnly && !host); // F08 AC-2
   // F07 AC-9: { id, file, status: waiting|working|done|error, stage, progress, error }
   const [queue, setQueue] = useState([]);
   const [running, setRunning] = useState(false);
@@ -279,6 +281,8 @@ export const Zone = ({ room = null, header = null, onRoomInfo }) => {
         removeDrop(event.id);
       } else if (event.type === "room.closed") {
         onRoomInfo?.(null);
+      } else if (event.type === "room.updated") {
+        onRoomInfo?.(event.room); // F08: pin or host-only changed
       }
     },
     [readable, onRoomInfo, removeDrop, formatDistance]
@@ -512,7 +516,7 @@ export const Zone = ({ room = null, header = null, onRoomInfo }) => {
   // F07 AC-11: paste a screenshot or text anywhere outside a field.
   useEffect(() => {
     const onPaste = (event) => {
-      if (event.target.closest?.("input, textarea, [contenteditable]")) return;
+      if (!canPost || event.target.closest?.("input, textarea, [contenteditable]")) return;
       const images = [...event.clipboardData.files].filter((f) => f.type.startsWith("image/"));
       const text = event.clipboardData.getData("text/plain");
       if (!images.length && !text.trim()) return;
@@ -529,7 +533,17 @@ export const Zone = ({ room = null, header = null, onRoomInfo }) => {
     };
     document.addEventListener("paste", onPaste);
     return () => document.removeEventListener("paste", onPaste);
-  }, [addFiles]);
+  }, [addFiles, canPost]);
+
+  // F08 AC-3: the host pins or unpins; everyone gets it as room.updated.
+  const handlePin = async (id) => {
+    try {
+      onRoomInfo?.(await api.updateRoom(room.code, { pinnedDropId: pinnedId === id ? null : id }));
+    } catch (err) {
+      toast.error(err.message || "Couldn't pin that");
+    }
+  };
+  const shown = pinnedId ? [...drops].sort((a, b) => (b._id === pinnedId) - (a._id === pinnedId)) : drops;
 
   // F09 AC-4: pick up what another app shared, then drop ?shared=1 (keeping a room's #k= key).
   const sharedParam = new URLSearchParams(location.search).has("shared");
@@ -684,12 +698,19 @@ export const Zone = ({ room = null, header = null, onRoomInfo }) => {
             </div>
           </section>
 
-          <section aria-labelledby='composer-title' className='hidden rounded-3xl border border-edge bg-surface p-6 lg:block'>
-            <h2 id='composer-title' className='heading-6 mb-4 text-ink'>
-              Share something
-            </h2>
-            <Composer idPrefix='desk' {...composerProps} />
-          </section>
+          {canPost ? (
+            <section aria-labelledby='composer-title' className='hidden rounded-3xl border border-edge bg-surface p-6 lg:block'>
+              <h2 id='composer-title' className='heading-6 mb-4 text-ink'>
+                Share something
+              </h2>
+              <Composer idPrefix='desk' {...composerProps} />
+            </section>
+          ) : (
+            <p className='body-6 flex items-start gap-3 rounded-3xl border border-edge bg-surface p-5 text-ink-muted'>
+              <MegaphoneIcon size={20} weight='bold' aria-hidden='true' className='shrink-0 text-brand' />
+              Only the host can post in this room. You can still open and download everything here.
+            </p>
+          )}
         </aside>
 
         <section aria-labelledby='feed-title' aria-live='polite'>
@@ -784,20 +805,25 @@ export const Zone = ({ room = null, header = null, onRoomInfo }) => {
                   ? "Share the QR code, then drop something. It shows up here for everyone in the room."
                   : "Anything you drop reaches people within about 200 m, and disappears after 20 minutes."}
               </p>
-              <button type='button' onClick={() => setSheetOpen(true)} className='btn btn-primary button-md mt-6 lg:hidden'>
-                <PlusIcon size={18} weight='bold' aria-hidden='true' />
-                Drop something
-              </button>
+              {canPost && (
+                <button type='button' onClick={() => setSheetOpen(true)} className='btn btn-primary button-md mt-6 lg:hidden'>
+                  <PlusIcon size={18} weight='bold' aria-hidden='true' />
+                  Drop something
+                </button>
+              )}
             </div>
           ) : (
             <ul className='grid gap-3'>
-              {drops.map((drop) => (
+              {shown.map((drop) => (
                 <DropCard
                   key={drop._id}
                   drop={drop}
                   distanceLabel={formatDistance(drop.distance)}
                   sizeLabel={formatSize(drop.size)}
                   mine={Boolean(owned[drop._id])}
+                  host={host}
+                  pinned={drop._id === pinnedId}
+                  onPin={host ? () => handlePin(drop._id) : undefined}
                   busy={downloadingFile === drop._id}
                   deleting={deletingId === drop._id}
                   onDownload={() => openDrop(drop, "save")}
@@ -811,6 +837,7 @@ export const Zone = ({ room = null, header = null, onRoomInfo }) => {
       </div>
 
       {/* Phones: feed first, the composer lives in a bottom sheet (F11 AC-6). */}
+      {canPost && (
       <button
         type='button'
         onClick={() => setSheetOpen(true)}
@@ -819,6 +846,7 @@ export const Zone = ({ room = null, header = null, onRoomInfo }) => {
         <PlusIcon size={20} weight='bold' aria-hidden='true' />
         Drop
       </button>
+      )}
 
       <dialog
         {...sheet}

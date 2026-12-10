@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import QRCode from "qrcode";
-import { CheckIcon, LinkIcon, LockKeyIcon, ShareNetworkIcon, UsersIcon } from "@phosphor-icons/react";
+import { CheckIcon, CrownIcon, LinkIcon, LockKeyIcon, MegaphoneIcon, ShareNetworkIcon, UsersIcon } from "@phosphor-icons/react";
 import * as api from "../api";
 import { importRoomKey } from "../crypto";
 import { RoomEntry } from "../components/RoomEntry";
+import { BusyLabel } from "../components/Spinner";
+import toast from "react-hot-toast";
 import { Zone } from "./Zone";
 
 const Message = ({ title, children }) => (
@@ -22,7 +24,48 @@ const Message = ({ title, children }) => (
 
 const minutesLeft = (expiresAt) => Math.max(0, Math.ceil((expiresAt - Date.now()) / 60000));
 
-const RoomHeader = ({ room, link }) => {
+/** F08 AC-8: the host's controls. */
+const HostBar = ({ room, onChange }) => {
+  const [busy, setBusy] = useState(null);
+
+  const run = async (what, action) => {
+    setBusy(what);
+    try {
+      await action();
+    } catch (err) {
+      toast.error(err.message || "Something went wrong");
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const toggleHostOnly = () => run("hostOnly", async () => onChange(await api.updateRoom(room.code, { hostOnly: !room.hostOnly })));
+  const end = () => {
+    if (!window.confirm("End this room now? Everything shared in it is deleted for everyone, and the code stops working.")) return;
+    run("end", async () => {
+      await api.endRoom(room.code);
+      onChange(null);
+    });
+  };
+
+  return (
+    <div className='mt-4 flex flex-wrap items-center gap-2 rounded-2xl bg-subtle p-2 pl-3'>
+      <span className='caption-3 mr-auto inline-flex items-center gap-1.5 text-ink'>
+        <CrownIcon size={14} weight='bold' aria-hidden='true' className='text-brand' />
+        You're the host
+      </span>
+      <label className='caption-1 flex cursor-pointer items-center gap-2 rounded-xl px-2 py-1 text-ink hover:bg-raised'>
+        <input type='checkbox' checked={room.hostOnly} disabled={busy !== null} onChange={toggleHostOnly} className='h-4 w-4 accent-brand' />
+        Only I can post
+      </label>
+      <button type='button' onClick={end} disabled={busy !== null} className='btn button-sm text-red-600 hover:bg-red-500/10 dark:text-red-400'>
+        <BusyLabel busy={busy === "end"} idle='End room'>Ending</BusyLabel>
+      </button>
+    </div>
+  );
+};
+
+const RoomHeader = ({ room, link, onChange }) => {
   const [qr, setQr] = useState(null);
   const [copied, setCopied] = useState(false);
 
@@ -58,6 +101,12 @@ const RoomHeader = ({ room, link }) => {
           {isPrivate ? <LockKeyIcon size={12} weight='bold' aria-hidden='true' /> : <UsersIcon size={12} weight='bold' aria-hidden='true' />}
           {isPrivate ? "Private room · encrypted end to end" : "Open room · not encrypted end to end"}
         </span>
+        {room.hostOnly && (
+          <span className='caption-4 ml-2 inline-flex items-center gap-1 rounded-md bg-brand-soft px-2 py-1 text-brand'>
+            <MegaphoneIcon size={12} weight='bold' aria-hidden='true' />
+            Host only
+          </span>
+        )}
         <h1 className='mt-3 font-mono text-4xl font-bold tracking-[0.25em] text-ink'>
           <span className='sr-only'>Room </span>
           {room.code}
@@ -84,6 +133,7 @@ const RoomHeader = ({ room, link }) => {
             </button>
           )}
         </div>
+        {room.host && <HostBar room={room} onChange={onChange} />}
       </div>
     </section>
   );
@@ -113,9 +163,13 @@ export const Room = () => {
 
   // Stable identity, so the zone's polling doesn't restart every time the expiry moves.
   const room = useMemo(() => info && { code: info.code, mode: info.mode, key }, [info?.code, info?.mode, key]); // eslint-disable-line react-hooks/exhaustive-deps
-  const onRoomInfo = useCallback((fresh) => setInfo(fresh), []);
+  // Lists and events carry room info without `host`, so merge. null after a room was open = it ended.
+  const onRoomInfo = useCallback((fresh) => setInfo((prev) => (fresh === null ? (prev ? "ended" : null) : { ...prev, ...fresh })), []);
 
   if (error) return <Message title="Couldn't open this room">{error}</Message>;
+  if (info === "ended") {
+    return <Message title='This room has ended'>Everything shared in it has been deleted. Join another room, or create one.</Message>;
+  }
   if (info === undefined) return <p role='status' className='body-6 pb-24 pt-36 text-center text-ink-muted'>Opening room</p>;
   if (info === null) {
     return <Message title='Room not found'>This room doesn't exist or has closed. Rooms close after a while with no activity.</Message>;
@@ -131,5 +185,15 @@ export const Room = () => {
   }
 
   const link = `${window.location.origin}/r/${code}${info.mode === "private" ? `#k=${encodedKey}` : ""}`;
-  return <Zone key={code} room={room} header={<RoomHeader room={info} link={link} />} onRoomInfo={onRoomInfo} />;
+  return (
+    <Zone
+      key={code}
+      room={room}
+      host={Boolean(info.host)}
+      hostOnly={info.hostOnly}
+      pinnedId={info.pinnedDropId}
+      header={<RoomHeader room={info} link={link} onChange={onRoomInfo} />}
+      onRoomInfo={onRoomInfo}
+    />
+  );
 };

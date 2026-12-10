@@ -15,6 +15,7 @@ import {
   GlobeIcon,
   LockKeyIcon,
   NoteIcon,
+  PushPinIcon,
   TrashIcon,
   UsersIcon,
 } from "@phosphor-icons/react";
@@ -56,7 +57,7 @@ const BADGES = {
 const Meta = ({ children }) => <span className='caption-5 text-ink-muted'>{children}</span>;
 
 /** One drop in the feed. `drop.fresh` plays the arrival animation; `drop.leaving` fades it out. */
-export const DropCard = ({ drop, distanceLabel, sizeLabel, mine, busy, deleting, onDownload, onPreview, onDelete }) => {
+export const DropCard = ({ drop, distanceLabel, sizeLabel, mine, host = false, pinned = false, busy, deleting, onDownload, onPreview, onDelete, onPin }) => {
   const [copied, setCopied] = useState(false);
   const Icon = iconFor(drop);
   const badge = BADGES[drop.visibility] ?? BADGES.public;
@@ -73,7 +74,7 @@ export const DropCard = ({ drop, distanceLabel, sizeLabel, mine, busy, deleting,
 
   return (
     <li
-      className={`rounded-2xl border border-edge bg-surface p-4 transition duration-500 ease-brand ${
+      className={`rounded-2xl border bg-surface p-4 transition duration-500 ease-brand ${pinned ? "border-brand ring-1 ring-brand/30" : "border-edge"} ${
         drop.fresh ? "animate-drop-in" : ""
       } ${drop.leaving ? "scale-95 opacity-0" : ""}`}
     >
@@ -103,6 +104,12 @@ export const DropCard = ({ drop, distanceLabel, sizeLabel, mine, busy, deleting,
             <p className='title-4 break-all text-ink'>{drop.filename}</p>
           )}
           <div className='mt-2 flex flex-wrap items-center gap-x-3 gap-y-1'>
+            {pinned && (
+              <span className='caption-3 inline-flex items-center gap-1 text-brand'>
+                <PushPinIcon size={12} weight='fill' aria-hidden='true' />
+                Pinned
+              </span>
+            )}
             {drop.kind === "file" && (
               <span className={`caption-4 inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 ${badge.tone}`}>
                 <BadgeIcon size={12} weight='bold' aria-hidden='true' />
@@ -116,11 +123,27 @@ export const DropCard = ({ drop, distanceLabel, sizeLabel, mine, busy, deleting,
               <span className='tabular-nums'>{formatRemaining(drop.remainingTime)}</span>
             </Meta>
             {mine && <span className='caption-3 text-brand'>Yours</span>}
+            {drop.downloads !== undefined && (
+              <Meta>
+                {drop.downloads} download{drop.downloads === 1 ? "" : "s"}
+              </Meta>
+            )}
           </div>
         </div>
 
       <div className='flex w-full shrink-0 justify-end gap-2 xl:w-auto xl:self-center'>
-        {mine && (
+        {onPin && (
+          <button
+            type='button'
+            onClick={onPin}
+            aria-pressed={pinned}
+            className='btn button-sm text-ink-muted hover:bg-raised hover:text-ink'
+          >
+            <PushPinIcon size={16} weight={pinned ? "fill" : "bold"} aria-hidden='true' />
+            {pinned ? "Unpin" : "Pin"}
+          </button>
+        )}
+        {(mine || host) && (
           <button
             type='button'
             onClick={onDelete}
