@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { ThemeToggle } from "./ThemeToggle";
+import { DownloadSimpleIcon } from "@phosphor-icons/react";
+import { useInstall } from "../install";
 
 const LINKS = [
   { to: "/#how", label: "How it works" },
@@ -24,6 +26,18 @@ const MenuGlyph = ({ open }) => (
     />
   </span>
 );
+
+/** Shown only when the browser offers to install Droplr (Chrome, Edge, Samsung Internet). */
+const InstallButton = () => {
+  const install = useInstall();
+  if (!install) return null;
+  return (
+    <button type='button' onClick={install} aria-label='Install Droplr as an app' className='btn button-sm px-2.5 text-ink hover:bg-raised'>
+      <DownloadSimpleIcon size={18} weight='bold' aria-hidden='true' />
+      <span className='hidden sm:inline'>Install</span>
+    </button>
+  );
+};
 
 export const Header = () => {
   const { pathname, hash } = useLocation();
@@ -82,6 +96,7 @@ export const Header = () => {
           </ul>
 
           <ThemeToggle />
+          <InstallButton />
 
           <Link to='/zone' className='btn btn-primary button-sm hidden sm:inline-flex'>
             Start sharing
