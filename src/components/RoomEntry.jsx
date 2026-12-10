@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import * as api from "../api";
 import { newRoomKey } from "../crypto";
+import { BusyLabel } from "./Spinner";
 
 /** Join a room by code (F05). `create` also offers new rooms; `autoFocus` for inline reveals. */
 export const RoomEntry = ({ create = true, autoFocus = false, className = "" }) => {
@@ -74,7 +75,7 @@ export const RoomEntry = ({ create = true, autoFocus = false, className = "" }) 
             disabled={creating !== null}
             className='rounded text-brand hover:underline focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50'
           >
-            {creating === "private" ? "Creating room" : "Create a private room"}
+            <BusyLabel busy={creating === "private"} idle="Create a private room">Creating room</BusyLabel>
           </button>
           <span aria-hidden='true' className='text-ink-muted'>·</span>
           <button
@@ -83,7 +84,7 @@ export const RoomEntry = ({ create = true, autoFocus = false, className = "" }) 
             disabled={creating !== null}
             className='rounded text-ink-muted hover:text-ink hover:underline focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50'
           >
-            {creating === "open" ? "Creating room" : "Open room (join by typed code)"}
+            <BusyLabel busy={creating === "open"} idle="Open room (join by typed code)">Creating room</BusyLabel>
           </button>
         </div>
       )}

@@ -231,3 +231,9 @@ html.dark .border-blue-200 {
 
 /* #2563eb fills pass with white text, but as small text on black it is 4.1:1; lighten it there. */
 html.dark .text-brand { color: #60a5fa; }
+
+/* Tailwind v4 resets buttons to the default arrow; every clickable gets the hand, busy ones the wait cursor. */
+@layer base {
+  button:not(:disabled), [role="button"], summary, select, label[for], input[type="file"] { cursor: pointer; }
+  button:disabled { cursor: not-allowed; }
+}

@@ -17,6 +17,7 @@ import {
 import { useDropStream } from "../useDropStream";
 import { locate } from "../location";
 import { RoomEntry } from "../components/RoomEntry";
+import { BusyLabel, Spinner } from "../components/Spinner";
 
 const EXPIRY_TIME = config.expiryTime;
 const LOCATION_STORAGE_KEY = "droplr:last-location";
@@ -705,27 +706,8 @@ export const Zone = ({ room = null, header = null, onRoomInfo }) => {
             >
               {uploading ? (
                 <>
-                  <svg
-                    className='h-5 w-5 animate-spin'
-                    xmlns='http://www.w3.org/2000/svg'
-                    fill='none'
-                    viewBox='0 0 24 24'
-                  >
-                    <circle
-                      className='opacity-25'
-                      cx='12'
-                      cy='12'
-                      r='10'
-                      stroke='currentColor'
-                      strokeWidth='4'
-                    ></circle>
-                    <path
-                      className='opacity-75'
-                      fill='currentColor'
-                      d='M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z'
-                    ></path>
-                  </svg>
-                  <span>Uploading... {progress}%</span>
+                  <Spinner size={20} />
+                  <span>Uploading {progress}%</span>
                 </>
               ) : (
                 <>
@@ -783,7 +765,7 @@ export const Zone = ({ room = null, header = null, onRoomInfo }) => {
                       : "bg-slate-900 text-white shadow-sm hover:translate-y-[-1px] hover:bg-slate-800"
                   }`}
                 >
-                  {sharingText ? "Sharing..." : "Share text"}
+                  <BusyLabel busy={sharingText} idle="Share text">Sharing</BusyLabel>
                 </button>
               </div>
             </div>
@@ -813,7 +795,7 @@ export const Zone = ({ room = null, header = null, onRoomInfo }) => {
                       : "bg-slate-900 text-white hover:bg-slate-800"
                   }`}
                 >
-                  {loadingFiles ? "Refreshing..." : "Refresh"}
+                  <BusyLabel busy={loadingFiles} idle="Refresh">Refreshing</BusyLabel>
                 </button>
               </div>
             </div>
@@ -853,7 +835,7 @@ export const Zone = ({ room = null, header = null, onRoomInfo }) => {
                             : "bg-red-50 text-red-700 hover:bg-red-100"
                         }`}
                       >
-                        {deletingId === currentText._id ? "Deleting..." : "Delete"}
+                        <BusyLabel busy={deletingId === currentText._id} idle="Delete">Deleting</BusyLabel>
                       </button>
                       )}
                     </div>
@@ -981,17 +963,15 @@ export const Zone = ({ room = null, header = null, onRoomInfo }) => {
                             : "bg-blue-600 text-white shadow-sm hover:translate-y-[-1px] hover:bg-blue-700"
                         }`}
                       >
-                        {downloadingFile === currentFile._id
-                          ? "Downloading..."
-                          : "Download"}
+                        <BusyLabel busy={downloadingFile === currentFile._id} idle="Download">Downloading</BusyLabel>
                       </button>
                       {readOwnerTokens()[currentFile._id] && (
                         <button
                           onClick={() => handleDelete(currentFile._id)}
                           disabled={deletingId === currentFile._id}
-                          className='inline-flex items-center justify-center rounded-2xl bg-red-50 px-4 py-3 font-semibold text-red-700 transition hover:bg-red-100'
+                          className='inline-flex items-center justify-center rounded-2xl bg-red-50 px-4 py-3 font-semibold text-red-700 transition hover:bg-red-100 disabled:cursor-wait disabled:opacity-60'
                         >
-                          {deletingId === currentFile._id ? "Deleting..." : "Delete now"}
+                          <BusyLabel busy={deletingId === currentFile._id} idle="Delete now">Deleting</BusyLabel>
                         </button>
                       )}
                       </div>
@@ -1052,7 +1032,7 @@ export const Zone = ({ room = null, header = null, onRoomInfo }) => {
                 onClick={handlePrivateDownload}
                 disabled={!downloadPassword || downloadingFile}
               >
-                Download
+                <BusyLabel busy={Boolean(downloadingFile)} idle="Download">Decrypting</BusyLabel>
               </button>
               <button
                 className='flex-1 rounded-xl bg-slate-100 py-3 font-semibold text-slate-700 transition hover:bg-slate-200'
