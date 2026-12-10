@@ -1009,6 +1009,7 @@ export const Zone = ({ room = null, header = null, onRoomInfo, host = false, hos
             value={downloadPassword}
             onChange={(e) => setDownloadPassword(e.target.value)}
             placeholder='Password'
+            autoComplete='off'
             autoFocus
             className='body-6 mt-4 w-full rounded-xl border border-edge bg-surface px-3 py-2 font-mono text-ink outline-none focus:border-brand focus:ring-2 focus:ring-brand/30'
           />

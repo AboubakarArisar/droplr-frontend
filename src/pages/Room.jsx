@@ -56,7 +56,7 @@ const HostBar = ({ room, onChange }) => {
         You're the host
       </span>
       <label className='caption-1 flex cursor-pointer items-center gap-2 rounded-xl px-2 py-1 text-ink hover:bg-raised'>
-        <input type='checkbox' checked={room.hostOnly} disabled={busy !== null} onChange={toggleHostOnly} className='h-4 w-4 accent-brand' />
+        <input type='checkbox' role='switch' checked={room.hostOnly} disabled={busy !== null} onChange={toggleHostOnly} className='switch' />
         Only I can post
       </label>
       <button type='button' onClick={end} disabled={busy !== null} className='btn button-sm text-red-600 hover:bg-red-500/10 dark:text-red-400'>

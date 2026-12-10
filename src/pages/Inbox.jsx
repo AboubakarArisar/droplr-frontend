@@ -90,6 +90,7 @@ const InboxHeader = ({ info, pub, onClosed }) => {
           value={name}
           onChange={(e) => setName(e.target.value.slice(0, 40))}
           placeholder='Sara'
+          autoComplete='off'
           className='body-6 mt-1 w-full max-w-xs rounded-xl border border-edge bg-surface px-3 py-2 text-ink outline-none focus:border-brand focus:ring-2 focus:ring-brand/30'
         />
         <div className='mt-4 flex flex-wrap gap-2'>

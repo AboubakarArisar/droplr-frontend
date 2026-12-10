@@ -133,7 +133,7 @@ export const RoomEntry = ({ create = true, autoFocus = false, className = "", on
             <BusyLabel busy={creating === "open"} idle="Open room (join by typed code)">Creating room</BusyLabel>
           </button>
           <label className='flex w-full cursor-pointer items-center gap-2 text-ink-muted'>
-            <input type='checkbox' checked={hostOnly} onChange={(e) => setHostOnly(e.target.checked)} className='h-4 w-4 accent-brand' />
+            <input type='checkbox' role='switch' checked={hostOnly} onChange={(e) => setHostOnly(e.target.checked)} className='switch' />
             Only I can post in the new room
           </label>
         </div>
