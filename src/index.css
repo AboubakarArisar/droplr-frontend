@@ -111,6 +111,25 @@ html.dark {
   color: transparent;
 }
 
+/* Hero backdrop: a fine grid that fades out from the top centre, with a soft brand glow.
+   Decorative only. The grid layer slides by one cell (transform, so the GPU does it) unless
+   reduced motion is on; the fade and glow stay still on the outer layer. */
+@utility hero-backdrop {
+  background-image: radial-gradient(ellipse 60% 45% at 50% 0%, color-mix(in oklab, var(--brand) 38%, transparent), transparent 72%);
+  mask-image: radial-gradient(ellipse 75% 70% at 50% 25%, #000 35%, transparent 80%);
+}
+@utility hero-grid {
+  background-image:
+    linear-gradient(to right, color-mix(in oklab, var(--ink) 15%, transparent) 1px, transparent 1px),
+    linear-gradient(to bottom, color-mix(in oklab, var(--ink) 15%, transparent) 1px, transparent 1px);
+  background-size: 56px 56px;
+  background-position: center top;
+}
+@keyframes grid-drift {
+  from { transform: translateY(-56px); }
+  to { transform: translateY(0); }
+}
+
 /* Buttons (B2 padding 8/12, B9 states). */
 @utility btn {
   @apply inline-flex items-center justify-center gap-2 rounded-xl px-3 py-2 transition duration-300 ease-brand select-none;
