@@ -184,23 +184,45 @@ em, i { font-style: normal; } /* never italic (B1) */
   *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; }
 }
 
-/* Hero illustration (F06 AC-3): a file leaves one device and lands on the other, 5 s loop. */
-@keyframes drop-travel {
-  0%, 12% { opacity: 0; transform: translate(0, 0) scale(0.96); }
-  18% { opacity: 1; transform: translate(0, 0) scale(1); }
-  52% { opacity: 1; transform: translate(var(--travel-x), var(--travel-y)) scale(1); }
-  60%, 100% { opacity: 0; transform: translate(var(--travel-x), var(--travel-y)) scale(0.96); }
+/* Hero illustration (F06 AC-3): drop, broadcast, fly along the arc, land with a 20 minute timer. 5 s loop.
+   The packet itself moves with SVG <animateMotion> on the same 5 s clock (keyTimes 0.18 to 0.52). */
+@keyframes drop-press { 0%, 8%, 16%, 100% { transform: none; } 11% { transform: scale(0.94); } }
+@keyframes drop-wave {
+  0%, 12% { opacity: 0; transform: scale(1); }
+  14% { opacity: 0.55; }
+  40%, 100% { opacity: 0; transform: scale(1.35); }
+}
+@keyframes drop-sent { 0%, 13% { opacity: 1; } 20%, 88% { opacity: 0.45; } 100% { opacity: 1; } }
+@keyframes drop-label-drop { 0%, 13% { opacity: 1; } 16%, 92% { opacity: 0; } 100% { opacity: 1; } }
+@keyframes drop-label-sent { 0%, 13% { opacity: 0; } 16%, 92% { opacity: 1; } 100% { opacity: 0; } }
+@keyframes drop-packet { 0%, 16% { opacity: 0; } 20%, 50% { opacity: 1; } 54%, 100% { opacity: 0; } }
+@keyframes drop-dash { to { stroke-dashoffset: -16; } }
+@keyframes drop-toast {
+  0%, 50% { opacity: 0; transform: translateY(-6px); }
+  56%, 84% { opacity: 1; transform: none; }
+  90%, 100% { opacity: 0; transform: none; }
 }
 @keyframes drop-arrive {
   0%, 52% { opacity: 0; transform: translateY(8px); }
-  62%, 90% { opacity: 1; transform: none; }
+  60%, 90% { opacity: 1; transform: none; }
   100% { opacity: 0; transform: none; }
 }
-.animate-drop-travel { animation: drop-travel 5s var(--ease-brand) infinite; }
+@keyframes drop-timer { 0%, 58% { transform: scaleX(1); } 90% { transform: scaleX(0.8); } 100% { transform: scaleX(1); } }
+.drop-press { animation: drop-press 5s var(--ease-brand) infinite; }
+.drop-wave { animation: drop-wave 5s ease-out infinite; }
+.drop-sent { animation: drop-sent 5s var(--ease-brand) infinite; }
+.drop-label-drop { animation: drop-label-drop 5s linear infinite; }
+.drop-label-sent { animation: drop-label-sent 5s linear infinite; }
+.drop-packet { animation: drop-packet 5s linear infinite; filter: drop-shadow(0 0 6px var(--brand)); }
+.drop-dash { stroke-dasharray: 2 6; opacity: 0.6; animation: drop-dash 1s linear infinite; }
+.drop-toast { animation: drop-toast 5s var(--ease-brand) infinite; }
 .animate-drop-arrive { animation: drop-arrive 5s var(--ease-brand) infinite; }
+.drop-timer { animation: drop-timer 5s linear infinite; }
 @media (prefers-reduced-motion: reduce) {
-  .animate-drop-travel { animation: none; opacity: 0; }
-  .animate-drop-arrive { animation: none; opacity: 1; }
+  /* Show the end state: sent on the left, landed on the right, nothing in flight. */
+  .drop-press, .drop-sent, .drop-dash, .drop-timer { animation: none; }
+  .drop-wave, .drop-packet, .drop-label-drop { animation: none; opacity: 0; }
+  .drop-label-sent, .drop-toast, .animate-drop-arrive { animation: none; opacity: 1; transform: none; }
 }
 
 /* #2563eb fills pass with white text, but as small text on black it is 4.1:1; lighten it there. */
