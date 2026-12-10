@@ -23,7 +23,7 @@ export const ReceiveLinkButton = ({ className = "" }) => {
       );
       navigate(`/inbox/${room.code}`);
     } catch (err) {
-      setError(`Couldn't make a link. ${err.message || "Try again in a moment."}`);
+      setError(err.code === "NETWORK" ? err.message : `Couldn't make a link. ${err.message || "Try again in a moment."}`);
       setBusy(false);
     }
   };
@@ -77,7 +77,7 @@ export const RoomEntry = ({ create = true, autoFocus = false, className = "", on
       onJoin?.();
       navigate(mode === "private" ? `/r/${room.code}${search}#k=${newRoomKey()}` : `/r/${room.code}${search}`);
     } catch (err) {
-      setError(`Couldn't create a room. ${err.message || "Try again in a moment."}`);
+      setError(err.code === "NETWORK" ? err.message : `Couldn't create a room. ${err.message || "Try again in a moment."}`);
       setCreating(null);
     }
   };

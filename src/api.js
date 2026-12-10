@@ -32,18 +32,33 @@ export const hostTokenFor = (code) => {
   }
 };
 
-/** `room`: a room code; its host token (if this device has one) goes along. */
-async function call(path, { method = "GET", body, token, room } = {}) {
+/**
+ * `room`: a room code; its host token (if this device has one) goes along.
+ * A dropped connection ("Failed to fetch") is retried once for reads and for `retry` calls
+ * (safe to repeat), then reported in plain words.
+ */
+async function call(path, { method = "GET", body, token, room, retry = method === "GET" } = {}) {
   const hostToken = hostTokenFor(room);
-  const response = await fetch(`${config.apiUrl}${path}`, {
-    method,
-    headers: {
-      ...(body ? { "Content-Type": "application/json" } : {}),
-      ...(token ? { "X-Owner-Token": token } : {}),
-      ...(hostToken ? { "X-Host-Token": hostToken } : {}),
-    },
-    body: body ? JSON.stringify(body) : undefined,
-  });
+  const send = () =>
+    fetch(`${config.apiUrl}${path}`, {
+      method,
+      headers: {
+        ...(body ? { "Content-Type": "application/json" } : {}),
+        ...(token ? { "X-Owner-Token": token } : {}),
+        ...(hostToken ? { "X-Host-Token": hostToken } : {}),
+      },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+  let response;
+  try {
+    response = await send().catch(async (err) => {
+      if (!retry) throw err;
+      await new Promise((resolve) => setTimeout(resolve, 800));
+      return send();
+    });
+  } catch {
+    throw new ApiError("Couldn't reach Droplr. Check your connection, or turn off ad or tracker blocking for this site, then try again.", 0, "NETWORK");
+  }
   const data = await response.json().catch(() => ({}));
   if (!response.ok) throw new ApiError(data.message || "Something went wrong", response.status, data.code);
   return data;
@@ -81,7 +96,8 @@ export const deleteDrop = (id, where, token) =>
   call(`/drops/${id}?${query(where)}`, { method: "DELETE", token, room: where.room });
 
 export const createRoom = async (mode, hostOnly = false) => {
-  const { room, hostToken } = await call("/rooms", { method: "POST", body: { mode, hostOnly } });
+  // Retrying at worst leaves an empty room behind, which expires on its own.
+  const { room, hostToken } = await call("/rooms", { method: "POST", body: { mode, hostOnly }, retry: true });
   try {
     localStorage.setItem(hostKey(room.code), hostToken);
   } catch {
