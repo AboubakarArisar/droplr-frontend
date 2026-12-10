@@ -47,7 +47,11 @@ export const hostTokenFor = (code) => {
 export const sweepExpiredTokens = (now = Date.now()) => {
   try {
     for (const key of Object.keys(localStorage)) {
-      if (key.startsWith("droplr:host:") && !(readHost(localStorage.getItem(key))?.exp > now)) localStorage.removeItem(key);
+      if (!key.startsWith("droplr:host:")) continue;
+      const raw = localStorage.getItem(key);
+      // Pre-audit tokens have no expiry: give them the longest a room can live, from now.
+      if (raw && !raw.startsWith("{")) localStorage.setItem(key, JSON.stringify({ t: raw, exp: now + ROOM_MAX_MS.inbox }));
+      else if (!(readHost(raw)?.exp > now)) localStorage.removeItem(key);
     }
     const owners = JSON.parse(localStorage.getItem("droplr:owner-tokens") || "{}");
     const live = Object.fromEntries(Object.entries(owners).filter(([, entry]) => entry?.exp > now));
@@ -112,6 +116,7 @@ export const createText = (where, text) =>
  * Audit M4: upload and download links come from the API but are only followed if they point at
  * our R2 bucket over HTTPS, so a tampered response can't send bytes elsewhere or run a javascript: URL.
  */
+const STORAGE_HOST = "482ecc90733695a7a5d4f4a604c21361.r2.cloudflarestorage.com"; // our bucket only
 export const storageUrl = (url) => {
   let parsed;
   try {
@@ -119,7 +124,7 @@ export const storageUrl = (url) => {
   } catch {
     parsed = null;
   }
-  if (parsed?.protocol !== "https:" || !parsed.hostname.endsWith(".r2.cloudflarestorage.com")) {
+  if (parsed?.protocol !== "https:" || parsed.hostname !== STORAGE_HOST) {
     throw new ApiError("The server sent an unexpected link, so nothing was transferred", 0, "BAD_LINK");
   }
   return parsed.href;

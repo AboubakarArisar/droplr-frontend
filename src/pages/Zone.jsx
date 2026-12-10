@@ -395,7 +395,10 @@ export const Zone = ({ room = null, header = null, onRoomInfo, host = false, hos
       created = await api.createFile(where, meta);
       saveOwnerToken(created.drop.id, created.ownerToken);
       patchItem(item.id, { stage: "Uploading" });
-      const put = api.putWithProgress(created.uploadUrl, body, contentType, (progress) => patchItem(item.id, { progress }));
+      // The PUT URL is signed for the type the server settled on (audit C1), which can differ from the
+      // browser's guess (.csv as application/vnd.ms-excel, say); sending anything else fails the signature.
+      const signedType = secret ? contentType : created.drop.mime || contentType;
+      const put = api.putWithProgress(created.uploadUrl, body, signedType, (progress) => patchItem(item.id, { progress }));
       aborts.current[item.id] = put.abort;
       await put.promise;
       await api.confirmFile(created.drop.id, where, created.ownerToken);

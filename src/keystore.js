@@ -34,7 +34,10 @@ export const forgetInboxKey = async (code) => {
 /** The record for this inbox, moving a legacy localStorage JWK over first. null if this device has none. */
 export async function loadInboxKey(code) {
   const stored = await run("readonly", (store) => store.get(code));
-  if (stored) return stored;
+  if (stored) {
+    localStorage.removeItem(LEGACY(code));
+    return stored;
+  }
   let legacy = null;
   try {
     legacy = JSON.parse(localStorage.getItem(LEGACY(code)));
@@ -48,8 +51,10 @@ export async function loadInboxKey(code) {
   return record;
 }
 
-/** Deletes keys of receive links that have expired. */
+/** Deletes keys of receive links that have expired; moves any exportable legacy key over first. */
 export async function sweepInboxKeys(now = Date.now()) {
+  const legacy = Object.keys(localStorage).filter((key) => key.startsWith("droplr:inbox:"));
+  for (const key of legacy) await loadInboxKey(key.slice("droplr:inbox:".length)).catch(() => localStorage.removeItem(key));
   await run("readwrite", (store) => {
     const req = store.openCursor();
     req.onsuccess = () => {
