@@ -15,6 +15,8 @@ import {
   newSalt,
 } from "../crypto";
 import { useDropStream } from "../useDropStream";
+import { locate } from "../location";
+import { RoomEntry } from "../components/RoomEntry";
 
 const EXPIRY_TIME = config.expiryTime;
 const LOCATION_STORAGE_KEY = "droplr:last-location";
@@ -113,8 +115,33 @@ export const Zone = ({ room = null, header = null, onRoomInfo }) => {
     }
   })();
 
-  const activeLocation = location.state || restoredLocation || {};
-  const { latitude, longitude, accuracy } = activeLocation;
+  // F06 AC-1/AC-9: the zone screen asks for location itself, after "Start sharing".
+  const [position, setPosition] = useState(() => location.state || restoredLocation);
+  const [locating, setLocating] = useState(false);
+  const [locationError, setLocationError] = useState(null);
+  const { latitude, longitude, accuracy } = position || {};
+
+  const findLocation = useCallback(async () => {
+    setLocating(true);
+    setLocationError(null);
+    try {
+      const found = await locate();
+      sessionStorage.setItem(LOCATION_STORAGE_KEY, JSON.stringify(found));
+      setPosition(found);
+    } catch (err) {
+      setLocationError(
+        err.code === 1
+          ? "Location access is off for this site. Allow it in your browser's site settings, then try again."
+          : "We couldn't get a location fix. Try again near a window, or use a room instead."
+      );
+    } finally {
+      setLocating(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!room && !position) findLocation();
+  }, [room, position, findLocation]);
   const loc = useMemo(
     () => ({ lat: latitude, lng: longitude, acc: accuracy }),
     [latitude, longitude, accuracy]
@@ -445,34 +472,38 @@ export const Zone = ({ room = null, header = null, onRoomInfo }) => {
 
   if (!ready) {
     return (
-      <div className='mx-auto flex min-h-[70vh] w-full max-w-3xl items-center px-6 py-14'>
-        <div className='glass-panel w-full rounded-2xl p-8 text-center md:p-12'>
-          <div className='mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-blue-50 text-blue-700'>
-            <svg
-              className='h-8 w-8'
-              fill='none'
-              stroke='currentColor'
-              viewBox='0 0 24 24'
-            >
-              <path
-                strokeLinecap='round'
-                strokeLinejoin='round'
-                strokeWidth='2'
-                d='M12 2C8.134 2 5 5.134 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.866-3.134-7-7-7zm0 9.5A2.5 2.5 0 1112 6a2.5 2.5 0 010 5.5z'
-              />
-            </svg>
-          </div>
-          <h1 className='mt-5 text-3xl font-black text-slate-900 md:text-4xl'>
-            Your drop zone needs a location
-          </h1>
-          <p className='mt-4 text-lg leading-8 text-slate-600'>
-            Open Droplr from the home screen first so we can detect or restore your last nearby-sharing position.
-          </p>
-          <Link
-            to='/'
-            className='mt-8 inline-flex rounded-xl bg-blue-600 px-6 py-4 font-semibold text-white shadow-sm transition hover:translate-y-[-1px] hover:bg-blue-700'
-          >
-            Go back home
+      <div className='mx-auto flex min-h-[80vh] w-full max-w-xl items-center px-6 pb-16 pt-28'>
+        <div className='w-full rounded-3xl border border-edge bg-surface p-6 text-center md:p-10'>
+          {locating || !locationError ? (
+            <>
+              <span className='relative mx-auto flex h-12 w-12 items-center justify-center' aria-hidden='true'>
+                <span className='absolute h-12 w-12 animate-ping rounded-full bg-brand/20 motion-reduce:animate-none' />
+                <span className='h-4 w-4 rounded-full bg-brand' />
+              </span>
+              <h1 className='heading-5 mt-6 text-ink' role='status'>
+                Finding people near you
+              </h1>
+              <p className='body-6 mt-3 text-ink-muted'>
+                Your browser may ask to share your location. This takes up to 15 seconds.
+              </p>
+            </>
+          ) : (
+            <>
+              <h1 className='heading-5 text-ink'>Location needed</h1>
+              <p role='alert' className='body-6 mt-3 text-ink-muted'>
+                {locationError}
+              </p>
+              <button onClick={findLocation} className='btn btn-primary button-md mt-6'>
+                Try again
+              </button>
+              <div className='mt-8 border-t border-edge pt-8 text-left'>
+                <p className='title-4 text-ink'>Or use a room, no location needed</p>
+                <RoomEntry className='mt-3' />
+              </div>
+            </>
+          )}
+          <Link to='/' className='caption-1 mt-8 inline-block text-ink-muted hover:text-ink'>
+            Back to home
           </Link>
         </div>
       </div>
@@ -482,7 +513,7 @@ export const Zone = ({ room = null, header = null, onRoomInfo }) => {
   return (
     <div className='min-h-screen'>
       <Toaster />
-      <main className='mx-auto flex-1 max-w-7xl px-4 py-5 md:px-8 md:py-7'>
+      <div className='mx-auto max-w-7xl px-4 pb-8 pt-24 md:px-8 md:pt-28'>
         {header ?? (
         <div className='mb-5 rounded-2xl border border-[color:var(--line)] bg-white/85 px-4 py-3 shadow-sm md:px-5'>
           <div className='flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between'>
@@ -492,7 +523,7 @@ export const Zone = ({ room = null, header = null, onRoomInfo }) => {
                   <span className='h-2.5 w-2.5 rounded-full bg-green-500' />
                   Zone active
                 </span>
-                <h1 className='text-xl font-black tracking-tight text-slate-950 md:text-2xl'>
+                <h1 className='text-xl font-bold tracking-tight text-slate-950 md:text-2xl'>
                   Share nearby
                 </h1>
               </div>
@@ -506,7 +537,7 @@ export const Zone = ({ room = null, header = null, onRoomInfo }) => {
                 Public files download instantly
               </span>
               <span className='rounded-full bg-slate-100 px-3 py-1.5'>
-                Private files are end-to-end encrypted
+                Private files are end to end encrypted
               </span>
               <span className='rounded-full bg-slate-100 px-3 py-1.5'>
                 Only you can delete what you share
@@ -519,7 +550,7 @@ export const Zone = ({ room = null, header = null, onRoomInfo }) => {
         <div className='grid grid-cols-1 gap-6 lg:grid-cols-[0.95fr_1.05fr]'>
           <div className='glass-panel rounded-2xl p-6 md:p-8'>
             <div className='mb-6 flex items-center justify-between'>
-              <h2 className='text-2xl font-black tracking-tight text-slate-900'>
+              <h2 className='text-2xl font-bold tracking-tight text-slate-900'>
                 Drop a file
               </h2>
               <div className='rounded-full bg-blue-50 px-3 py-2 text-xs font-semibold uppercase tracking-[0.2em] text-blue-700'>
@@ -589,7 +620,7 @@ export const Zone = ({ room = null, header = null, onRoomInfo }) => {
                   disabled={uploading}
                 >
                   <option value='public'>Public: anyone nearby can download</option>
-                  <option value='private'>Private: password, end-to-end encrypted</option>
+                  <option value='private'>Private: password, end to end encrypted</option>
                 </select>
               </div>
 
@@ -719,7 +750,7 @@ export const Zone = ({ room = null, header = null, onRoomInfo }) => {
             <div className='mt-8 border-t border-[color:var(--line)] pt-8'>
               <div className='mb-4 flex items-center justify-between gap-3'>
                 <div>
-                  <h2 className='text-2xl font-black tracking-tight text-slate-900'>
+                  <h2 className='text-2xl font-bold tracking-tight text-slate-900'>
                     Share text
                   </h2>
                   <p className='mt-1 text-sm text-slate-500'>
@@ -761,7 +792,7 @@ export const Zone = ({ room = null, header = null, onRoomInfo }) => {
           <div className='glass-panel rounded-2xl p-6 md:p-8'>
             <div className='mb-6 flex flex-wrap items-center justify-between gap-4'>
               <div>
-                <h2 className='text-2xl font-black tracking-tight text-slate-900'>
+                <h2 className='text-2xl font-bold tracking-tight text-slate-900'>
                   Nearby shares
                 </h2>
                 <p className='mt-1 text-sm text-slate-500'>
@@ -915,9 +946,9 @@ export const Zone = ({ room = null, header = null, onRoomInfo }) => {
                               }`}
                             >
                               {currentFile.visibility !== "public"
-                                ? "🔒 End-to-end encrypted"
+                                ? "🔒 End to end encrypted"
                                 : room
-                                ? "Open room · not end-to-end encrypted"
+                                ? "Open room · not end to end encrypted"
                                 : "Visible to anyone nearby"}
                             </span>
                           </div>
@@ -982,7 +1013,7 @@ export const Zone = ({ room = null, header = null, onRoomInfo }) => {
             )}
           </div>
         </div>
-      </main>
+      </div>
 
       {showPasswordPrompt && (
         <div className='fixed inset-0 z-50 flex items-center justify-center bg-black/35 px-4'>
@@ -1039,7 +1070,7 @@ export const Zone = ({ room = null, header = null, onRoomInfo }) => {
         </div>
       )}
 
-      <style jsx>{`
+      <style>{`
         .custom-scrollbar::-webkit-scrollbar {
           width: 6px;
         }

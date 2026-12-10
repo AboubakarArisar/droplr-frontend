@@ -3,8 +3,8 @@ import { useNavigate } from "react-router-dom";
 import * as api from "../api";
 import { newRoomKey } from "../crypto";
 
-/** F05 AC-7: join with a code, or create a room. No location needed. */
-export const RoomEntry = ({ className = "" }) => {
+/** Join a room by code (F05). `create` also offers new rooms; `autoFocus` for inline reveals. */
+export const RoomEntry = ({ create = true, autoFocus = false, className = "" }) => {
   const navigate = useNavigate();
   const [code, setCode] = useState("");
   const [creating, setCreating] = useState(null);
@@ -14,10 +14,14 @@ export const RoomEntry = ({ className = "" }) => {
 
   const join = (event) => {
     event.preventDefault();
-    if (cleanCode.length === 6) navigate(`/r/${cleanCode}`);
+    if (cleanCode.length !== 6) {
+      setError("Room codes have 6 characters, like K7QX2M.");
+      return;
+    }
+    navigate(`/r/${cleanCode}`);
   };
 
-  const create = async (mode) => {
+  const createRoom = async (mode) => {
     setCreating(mode);
     setError(null);
     try {
@@ -25,52 +29,64 @@ export const RoomEntry = ({ className = "" }) => {
       // Private: the key exists only in this link's fragment, which is never sent to a server.
       navigate(mode === "private" ? `/r/${room.code}#k=${newRoomKey()}` : `/r/${room.code}`);
     } catch (err) {
-      setError(err.message || "Couldn't create a room");
+      setError(`Couldn't create a room. ${err.message || "Try again in a moment."}`);
       setCreating(null);
     }
   };
 
   return (
-    <div className={`rounded-2xl border border-[color:var(--line)] bg-white p-4 shadow-sm ${className}`}>
-      <p className='text-sm font-bold text-slate-900'>No location? Use a room.</p>
-      <form onSubmit={join} className='mt-3 flex gap-2'>
+    <div className={className}>
+      <form onSubmit={join} noValidate className='flex gap-2'>
+        <label htmlFor='room-code' className='sr-only'>
+          Room code
+        </label>
         <input
+          id='room-code'
           value={code}
-          onChange={(e) => setCode(e.target.value)}
+          onChange={(e) => {
+            setCode(e.target.value);
+            setError(null);
+          }}
           placeholder='Room code'
-          aria-label='Room code'
           maxLength={8}
+          autoFocus={autoFocus}
           autoCapitalize='characters'
           autoComplete='off'
           spellCheck='false'
-          className='w-full rounded-xl border border-[color:var(--line)] px-4 py-3 font-mono uppercase tracking-[0.2em] outline-none focus:ring-2 focus:ring-blue-400'
+          aria-invalid={Boolean(error)}
+          aria-describedby={error ? "room-code-error" : undefined}
+          className='body-3 w-full min-w-0 rounded-xl border border-edge bg-surface px-3 py-2 font-mono uppercase tracking-widest text-ink outline-none transition duration-300 ease-brand placeholder:normal-case placeholder:tracking-normal placeholder:text-ink-muted focus:border-brand focus:ring-2 focus:ring-brand/30'
         />
-        <button
-          type='submit'
-          disabled={cleanCode.length !== 6}
-          className='shrink-0 rounded-xl bg-slate-900 px-4 py-3 text-sm font-bold text-white transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:bg-slate-300'
-        >
+        <button type='submit' className='btn btn-secondary button-md shrink-0'>
           Join
         </button>
       </form>
-      <div className='mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm'>
-        <button
-          onClick={() => create("private")}
-          disabled={creating !== null}
-          className='font-bold text-blue-700 hover:underline disabled:text-slate-400'
-        >
-          {creating === "private" ? "Creating..." : "Create a private room"}
-        </button>
-        <span className='text-slate-400'>·</span>
-        <button
-          onClick={() => create("open")}
-          disabled={creating !== null}
-          className='text-slate-600 hover:underline disabled:text-slate-400'
-        >
-          {creating === "open" ? "Creating..." : "Open room (join by typed code)"}
-        </button>
-      </div>
-      {error && <p className='mt-2 text-sm text-red-600'>{error}</p>}
+      {error && (
+        <p id='room-code-error' role='alert' className='caption-2 mt-2 text-red-600 dark:text-red-400'>
+          {error}
+        </p>
+      )}
+      {create && (
+        <div className='caption-1 mt-3 flex flex-wrap items-center gap-x-3 gap-y-1'>
+          <button
+            type='button'
+            onClick={() => createRoom("private")}
+            disabled={creating !== null}
+            className='rounded text-brand hover:underline focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50'
+          >
+            {creating === "private" ? "Creating room" : "Create a private room"}
+          </button>
+          <span aria-hidden='true' className='text-ink-muted'>·</span>
+          <button
+            type='button'
+            onClick={() => createRoom("open")}
+            disabled={creating !== null}
+            className='rounded text-ink-muted hover:text-ink hover:underline focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50'
+          >
+            {creating === "open" ? "Creating room" : "Open room (join by typed code)"}
+          </button>
+        </div>
+      )}
     </div>
   );
 };

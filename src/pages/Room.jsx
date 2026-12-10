@@ -7,9 +7,9 @@ import { RoomEntry } from "../components/RoomEntry";
 import { Zone } from "./Zone";
 
 const Message = ({ title, children }) => (
-  <div className='mx-auto flex min-h-[70vh] w-full max-w-xl items-center px-6 py-14'>
+  <div className='mx-auto flex min-h-[80vh] w-full max-w-xl items-center px-6 pb-14 pt-28'>
     <div className='glass-panel w-full rounded-2xl p-8 text-center'>
-      <h1 className='text-2xl font-black text-slate-900'>{title}</h1>
+      <h1 className='text-2xl font-bold text-slate-900'>{title}</h1>
       <p className='mt-3 leading-7 text-slate-600'>{children}</p>
       <RoomEntry className='mt-6 text-left' />
       <Link to='/' className='mt-6 inline-block font-semibold text-blue-700 hover:underline'>
@@ -47,9 +47,9 @@ const RoomHeader = ({ room, link }) => {
             isPrivate ? "bg-slate-900 text-white" : "bg-amber-100 text-amber-800"
           }`}
         >
-          {isPrivate ? "🔒 Private room · end-to-end encrypted" : "Open room · not end-to-end encrypted"}
+          {isPrivate ? "🔒 Private room · end to end encrypted" : "Open room · not end to end encrypted"}
         </span>
-        <p className='mt-3 font-mono text-4xl font-black tracking-[0.25em] text-slate-950'>{room.code}</p>
+        <p className='mt-3 font-mono text-4xl font-bold tracking-[0.25em] text-slate-950'>{room.code}</p>
         <p className='mt-2 text-sm text-slate-600'>
           {isPrivate
             ? "Join by scanning the QR code or opening the link. The typed code alone can't open it."
@@ -101,7 +101,7 @@ export const Room = () => {
   const onRoomInfo = useCallback((fresh) => setInfo(fresh), []);
 
   if (error) return <Message title="Couldn't open this room">{error}</Message>;
-  if (info === undefined) return <p className='py-24 text-center text-slate-500'>Opening room...</p>;
+  if (info === undefined) return <p role='status' className='body-6 pb-24 pt-36 text-center text-ink-muted'>Opening room</p>;
   if (info === null) {
     return <Message title='Room not found'>This room doesn't exist or has closed. Rooms close after a while with no activity.</Message>;
   }

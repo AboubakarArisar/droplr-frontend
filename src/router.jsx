@@ -1,42 +1,44 @@
 import { useEffect } from "react";
-import { BrowserRouter, Routes, Route, useLocation } from "react-router-dom";
+import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-router-dom";
 import App from "./App";
 import { Zone } from "./pages/Zone";
 import { Room } from "./pages/Room";
 import { Header } from "./components/Header";
 import { Footer } from "./components/Footer";
-import Features from "./pages/Features";
-import How from "./pages/How";
-import Security from "./pages/Security";
+import Privacy from "./pages/Privacy";
 import NotFound from "./pages/NotFound";
 
-const ScrollToTop = () => {
-  const { pathname } = useLocation();
+/** Top of page on a new route; to the section on a hash link like /#faq. */
+const ScrollManager = () => {
+  const { pathname, hash } = useLocation();
 
   useEffect(() => {
-    window.scrollTo({ top: 0, left: 0, behavior: "instant" });
-  }, [pathname]);
+    // Room links carry their key in the hash (#k=...), which is never a section id.
+    const target = hash && !hash.startsWith("#k=") ? document.getElementById(hash.slice(1)) : null;
+    if (target) target.scrollIntoView();
+    else window.scrollTo({ top: 0, left: 0, behavior: "instant" });
+  }, [pathname, hash]);
 
   return null;
 };
 
-export const AppRouter = () => {
-  return (
-    <>
-      <BrowserRouter>
-        <ScrollToTop />
-        <Header />
-        <Routes>
-          <Route path='/' element={<App />} />
-          <Route path='/zone' element={<Zone />} />
-          <Route path='/r/:code' element={<Room />} />
-          <Route path='/features' element={<Features />} />
-          <Route path='/how' element={<How />} />
-          <Route path='/security' element={<Security />} />
-          <Route path='*' element={<NotFound />} />
-        </Routes>
-        <Footer />
-      </BrowserRouter>
-    </>
-  );
-};
+export const AppRouter = () => (
+  <BrowserRouter>
+    <ScrollManager />
+    <Header />
+    <main id='main' tabIndex={-1} className='outline-none'>
+      <Routes>
+        <Route path='/' element={<App />} />
+        <Route path='/zone' element={<Zone />} />
+        <Route path='/r/:code' element={<Room />} />
+        <Route path='/privacy' element={<Privacy />} />
+        {/* F06 AC-4: old pages fold into the landing page and the Privacy page. */}
+        <Route path='/features' element={<Navigate to='/#benefits' replace />} />
+        <Route path='/how' element={<Navigate to='/#how' replace />} />
+        <Route path='/security' element={<Navigate to='/privacy' replace />} />
+        <Route path='*' element={<NotFound />} />
+      </Routes>
+    </main>
+    <Footer />
+  </BrowserRouter>
+);

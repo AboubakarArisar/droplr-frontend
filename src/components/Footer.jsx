@@ -1,30 +1,28 @@
-export const Footer = () => {
-  return (
-    <footer className='border-t border-blue-100 bg-slate-50 px-6 py-8 text-sm text-slate-500'>
-      <div className='mx-auto flex max-w-7xl flex-col items-center justify-between gap-4 text-center md:flex-row md:text-left'>
-        <div className='flex items-center gap-3'>
-          <img
-            src='/logo.png'
-            alt='Droplr'
-            className='h-10 w-10 rounded-xl object-contain'
-          />
-          <div>
-            <p className='font-black text-slate-950'>droplr</p>
-            <p>Fast, temporary sharing for people nearby.</p>
-          </div>
-        </div>
+import { Link } from "react-router-dom";
 
-        <p>
-          &copy; {new Date().getFullYear()} Droplr. Built by{" "}
-          <a
-            href='https://github.com/AboubakarAris'
-            className='font-bold text-blue-700 transition hover:text-blue-800'
-          >
-            Abou Bakar
-          </a>
-          .
-        </p>
+export const Footer = () => (
+  <footer className='border-t border-edge bg-subtle'>
+    <div className='mx-auto flex max-w-6xl flex-col gap-6 px-6 py-10 md:flex-row md:items-center md:justify-between'>
+      <div className='flex items-center gap-3'>
+        <img src='/logo.png' alt='' className='h-8 w-8 rounded-lg object-contain' />
+        <div>
+          <p className='title-3 text-ink'>Droplr</p>
+          <p className='caption-2 text-ink-muted'>Temporary sharing for people nearby.</p>
+        </div>
       </div>
-    </footer>
-  );
-};
+
+      <nav aria-label='Footer'>
+        <ul className='flex flex-wrap gap-x-6 gap-y-2 caption-1 text-ink-muted'>
+          <li><Link to='/#how' className='hover:text-ink'>How it works</Link></li>
+          <li><Link to='/#faq' className='hover:text-ink'>FAQ</Link></li>
+          <li><Link to='/privacy' className='hover:text-ink'>Privacy</Link></li>
+          <li>
+            <a href='https://github.com/AboubakarAris' className='hover:text-ink'>
+              Built by Abou Bakar
+            </a>
+          </li>
+        </ul>
+      </nav>
+    </div>
+  </footer>
+);
