@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import { ArrowRightIcon, DownloadSimpleIcon, FileTextIcon, MapPinIcon } from "@phosphor-icons/react";
 import { ReceiveLinkButton, RoomEntry } from "../RoomEntry";
+import { PixelTrail } from "./PixelTrail";
 
 /** The one primary action (skill A4), reused unchanged by the final CTA. */
 export const PrimaryActions = () => {
@@ -83,6 +84,7 @@ const DropIllustration = () => (
 export const Hero = () => (
   <section className='relative isolate px-6 pb-16 pt-32 md:pb-24 md:pt-40'>
     <div aria-hidden='true' className='hero-backdrop pointer-events-none absolute inset-x-0 top-0 -z-10 h-[820px]' />
+    <PixelTrail />
     <div className='mx-auto flex max-w-[960px] flex-col items-center text-center'>
       <h1 className='heading-3 hero-gradient md:heading-1 pb-1'>
         Share files with people around you <br className='hidden md:block' />
