@@ -1,8 +1,8 @@
-import { useEffect } from "react";
+import { lazy, Suspense, useEffect } from "react";
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-router-dom";
 import App from "./App";
-import { Zone } from "./pages/Zone";
-import { Room } from "./pages/Room";
+const Zone = lazy(() => import("./pages/Zone").then((m) => ({ default: m.Zone })));
+const Room = lazy(() => import("./pages/Room").then((m) => ({ default: m.Room })));
 import { Header } from "./components/Header";
 import { Footer } from "./components/Footer";
 import Privacy from "./pages/Privacy";
@@ -27,6 +27,7 @@ export const AppRouter = () => (
     <ScrollManager />
     <Header />
     <main id='main' tabIndex={-1} className='outline-none'>
+      <Suspense fallback={<p role='status' className='body-6 pb-24 pt-36 text-center text-ink-muted'>Loading</p>}>
       <Routes>
         <Route path='/' element={<App />} />
         <Route path='/zone' element={<Zone />} />
@@ -38,6 +39,7 @@ export const AppRouter = () => (
         <Route path='/security' element={<Navigate to='/privacy' replace />} />
         <Route path='*' element={<NotFound />} />
       </Routes>
+      </Suspense>
     </main>
     <Footer />
   </BrowserRouter>

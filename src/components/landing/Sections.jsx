@@ -131,7 +131,7 @@ const PRIVACY_FACTS = [
 export const PrivacyFacts = () => (
   <section id='privacy' className='px-6 py-24'>
     <Reveal className='mx-auto max-w-6xl rounded-3xl border border-edge bg-surface p-6 md:p-12'>
-      <div className='grid gap-12 md:grid-cols-[1fr_1.4fr]'>
+      <div className='grid gap-12 lg:grid-cols-[1fr_1.4fr]'>
         <div>
           <p className='caption-3 uppercase tracking-widest text-brand'>Privacy</p>
           <h2 className='heading-4 mt-3 text-ink'>Built to forget</h2>

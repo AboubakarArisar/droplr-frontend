@@ -65,13 +65,14 @@ export const TaglineReveal = ({ lines, className = "" }) => {
   }, []);
 
   return (
-    <p ref={ref} className={className} aria-label={lines.join(" ")}>
+    <p ref={ref} className={className}>
+      <span className='sr-only'>{lines.join(" ")}</span>
       {words.map(({ word, lineIndex, first }, i) => (
         <span key={i} aria-hidden='true'>
           {first && lineIndex > 0 && <br className='hidden md:block' />}
           <span
             data-word={i}
-            className={`transition-opacity duration-500 ease-brand ${i < lit ? "opacity-100" : "opacity-30"}`}
+            className={`transition-opacity duration-500 ease-brand ${i < lit ? "opacity-100" : "opacity-45"}`}
           >
             {word}
           </span>{" "}

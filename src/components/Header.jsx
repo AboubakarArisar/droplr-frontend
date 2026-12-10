@@ -61,7 +61,7 @@ export const Header = () => {
           className='flex items-center gap-1 rounded-2xl border border-edge bg-canvas/75 p-1.5 shadow-sm backdrop-blur-xl'
         >
           <Link to='/' aria-label='Droplr home' className='btn gap-2 px-2 py-1 text-ink hover:bg-raised'>
-            <img src='/logo.png' alt='' className='h-7 w-7 rounded-lg object-contain' />
+            <img src='/logo-96.png' alt='' width='28' height='28' className='h-7 w-7 rounded-lg object-contain' />
             <span className='title-3'>Droplr</span>
           </Link>
 
@@ -105,8 +105,8 @@ export const Header = () => {
         id='mobile-menu'
         aria-hidden={!open}
         inert={!open}
-        className={`fixed inset-0 z-40 bg-canvas/95 px-6 pt-24 backdrop-blur-2xl transition-opacity duration-500 ease-brand md:hidden ${
-          open ? "opacity-100" : "pointer-events-none opacity-0"
+        className={`fixed inset-0 z-40 bg-canvas/95 px-6 pt-24 backdrop-blur-2xl transition-[opacity,visibility] duration-500 ease-brand md:hidden ${
+          open ? "visible opacity-100" : "pointer-events-none invisible opacity-0"
         }`}
       >
         <ul className='flex flex-col gap-2'>

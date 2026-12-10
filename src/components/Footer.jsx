@@ -4,7 +4,7 @@ export const Footer = () => (
   <footer className='border-t border-edge bg-subtle'>
     <div className='mx-auto flex max-w-6xl flex-col gap-6 px-6 py-10 md:flex-row md:items-center md:justify-between'>
       <div className='flex items-center gap-3'>
-        <img src='/logo.png' alt='' className='h-8 w-8 rounded-lg object-contain' />
+        <img src='/logo-96.png' alt='' width='32' height='32' className='h-8 w-8 rounded-lg object-contain' />
         <div>
           <p className='title-3 text-ink'>Droplr</p>
           <p className='caption-2 text-ink-muted'>Temporary sharing for people nearby.</p>

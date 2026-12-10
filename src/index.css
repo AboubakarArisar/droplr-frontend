@@ -61,8 +61,8 @@ html.dark {
   --ink: #fafafa;
   --ink-muted: #a1a1aa;
   --edge: rgba(255, 255, 255, 0.1);
-  --brand: #3b82f6;
-  --brand-strong: #2563eb;
+  --brand: #2563eb;
+  --brand-strong: #1d4ed8;
   --brand-soft: #272727;
   --on-brand: #ffffff;
   --hero-from: #ffffff;
@@ -228,3 +228,6 @@ html.dark .border-blue-200 {
   .animate-drop-travel { animation: none; opacity: 0; }
   .animate-drop-arrive { animation: none; opacity: 1; }
 }
+
+/* #2563eb fills pass with white text, but as small text on black it is 4.1:1; lighten it there. */
+html.dark .text-brand { color: #60a5fa; }
