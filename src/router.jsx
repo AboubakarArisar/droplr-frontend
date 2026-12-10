@@ -45,6 +45,10 @@ class Crash extends Component {
 export const AppRouter = () => (
   <BrowserRouter>
     <ScrollManager />
+    {/* Site-wide grid backdrop; content sits on top. */}
+    <div aria-hidden='true' className='site-grid-mask pointer-events-none fixed inset-0 -z-10 overflow-hidden'>
+      <div className='hero-grid absolute inset-x-0 top-0 h-[calc(100%+56px)] will-change-transform motion-safe:animate-[grid-drift_8s_linear_infinite]' />
+    </div>
     <Header />
     <main id='main' tabIndex={-1} className='min-h-screen outline-none'>
       <Crash>

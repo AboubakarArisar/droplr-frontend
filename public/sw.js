@@ -31,16 +31,28 @@ self.addEventListener("fetch", (event) => {
 // Network first, so a new deploy is used on the next visit (AC-7); the last good shell when offline.
 async function page(request) {
   const cache = await caches.open(SHELL);
-  try {
-    const response = await fetch(request);
-    if (response.ok && response.headers.get("content-type")?.includes("text/html")) {
-      await cache.put("/index.html", response.clone());
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const response = await fetch(request);
+      if (response.ok && response.headers.get("content-type")?.includes("text/html")) {
+        await cache.put("/index.html", response.clone());
+      }
+      return response;
+    } catch {
+      if (attempt === 0) await new Promise((resolve) => setTimeout(resolve, 800)); // one quick retry for a blip
     }
-    return response;
-  } catch {
-    return (await cache.match("/index.html")) || new Response("You're offline.", { status: 503, headers: { "content-type": "text/plain" } });
   }
+  return (await cache.match("/index.html")) || new Response(OFFLINE_PAGE, { status: 503, headers: { "content-type": "text/html; charset=utf-8" } });
 }
+
+// Only when there is no saved copy of the app yet. Reloads itself when the connection comes back.
+const OFFLINE_PAGE = `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Droplr · Offline</title><meta name="color-scheme" content="light dark">
+<body style="margin:0;min-height:100vh;display:grid;place-items:center;font:500 16px/1.4 system-ui,sans-serif;text-align:center;padding:24px">
+<div><p style="font-size:24px;font-weight:800;margin:0 0 8px">can't reach droplr</p>
+<p style="opacity:.7;margin:0 0 20px">Check your connection. This page reloads by itself once you're back online.</p>
+<button onclick="location.reload()" style="font:inherit;font-weight:700;background:#2563eb;color:#fff;border:0;border-radius:12px;padding:10px 18px;cursor:pointer">Try again</button></div>
+<script>addEventListener("online",()=>location.reload())</script></body></html>`;
 
 // Hashed file names never change content, so cache first.
 async function asset(request) {

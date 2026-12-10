@@ -111,12 +111,14 @@ html.dark {
   color: transparent;
 }
 
-/* Hero backdrop: a fine grid that fades out from the top centre, with a soft brand glow.
-   Decorative only. The grid layer slides by one cell (transform, so the GPU does it) unless
-   reduced motion is on; the fade and glow stay still on the outer layer. */
+/* Backdrop: a fine grid behind every page (fixed, fading towards the screen edges) and a soft
+   brand glow behind the hero. Decorative only. The grid layer slides by one cell (transform, so
+   the GPU does it) unless reduced motion is on. */
 @utility hero-backdrop {
   background-image: radial-gradient(ellipse 60% 45% at 50% 0%, color-mix(in oklab, var(--brand) 38%, transparent), transparent 72%);
-  mask-image: radial-gradient(ellipse 75% 70% at 50% 25%, #000 35%, transparent 80%);
+}
+@utility site-grid-mask {
+  mask-image: radial-gradient(ellipse 85% 75% at 50% 40%, #000 40%, transparent 95%);
 }
 @utility hero-grid {
   background-image:
