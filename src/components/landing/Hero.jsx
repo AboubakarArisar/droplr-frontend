@@ -84,6 +84,15 @@ const DropIllustration = () => (
 export const Hero = () => (
   <section className='relative isolate px-6 pb-16 pt-32 md:pb-24 md:pt-40'>
     <div aria-hidden='true' className='hero-backdrop pointer-events-none absolute inset-x-0 top-0 -z-10 h-[820px]' />
+    {/* Dark theme only: drifting pixel paths behind the headline. */}
+    <img
+      src='/img/hero-bg.webp'
+      alt=''
+      width='1600'
+      height='800'
+      fetchPriority='high'
+      className='hero-art pointer-events-none absolute inset-x-0 top-0 -z-10 hidden h-[760px] w-full object-cover dark:block'
+    />
     <PixelTrail />
     <div className='mx-auto flex max-w-[960px] flex-col items-center text-center'>
       <h1 className='heading-3 hero-gradient md:heading-1 pb-1'>

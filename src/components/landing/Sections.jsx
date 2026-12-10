@@ -1,15 +1,11 @@
 import { Link } from "react-router-dom";
 import {
-  ArrowsLeftRightIcon,
   CaretDownIcon,
   CursorClickIcon,
   DevicesIcon,
   LockKeyIcon,
   QrCodeIcon,
-  StudentIcon,
-  TicketIcon,
   TimerIcon,
-  UsersThreeIcon,
 } from "@phosphor-icons/react";
 import { PrimaryActions } from "./Hero";
 import { Reveal, TaglineReveal } from "./motion";
@@ -103,10 +99,10 @@ export const HowItWorks = () => (
 );
 
 const USE_CASES = [
-  { icon: StudentIcon, title: "Classrooms", body: "Hand out slides or collect work without a single email address." },
-  { icon: UsersThreeIcon, title: "Meetings", body: "Share the deck with everyone at the table before the call ends." },
-  { icon: TicketIcon, title: "Events and meetups", body: "Pass photos and contact cards to the people you just met." },
-  { icon: ArrowsLeftRightIcon, title: "Between your own devices", body: "Phone to laptop without cables, cloud folders or messaging yourself." },
+  { image: "/img/use-classroom.webp", title: "Classrooms", body: "Hand out slides or collect work without a single email address." },
+  { image: "/img/use-meeting.webp", title: "Meetings", body: "Share the deck with everyone at the table before the call ends." },
+  { image: "/img/use-event.webp", title: "Events and meetups", body: "Pass photos and contact cards to the people you just met." },
+  { image: "/img/use-devices.webp", title: "Between your own devices", body: "Phone to laptop without cables, cloud folders or messaging yourself." },
 ];
 
 export const UseCases = () => (
@@ -116,10 +112,12 @@ export const UseCases = () => (
     </Reveal>
     <ul className='mx-auto mt-16 grid max-w-6xl gap-4 sm:grid-cols-2 lg:grid-cols-4'>
       {USE_CASES.map((useCase) => (
-        <Reveal as='li' key={useCase.title} className='rounded-2xl border border-edge bg-surface p-6'>
-          <IconBadge icon={useCase.icon} />
-          <h3 className='title-2 mt-6 text-ink'>{useCase.title}</h3>
+        <Reveal as='li' key={useCase.title} className='overflow-hidden rounded-2xl border border-edge bg-surface'>
+          <img src={useCase.image} alt='' width='800' height='600' loading='lazy' decoding='async' className='aspect-[4/3] w-full object-cover' />
+          <div className='p-6 pt-5'>
+          <h3 className='title-2 text-ink'>{useCase.title}</h3>
           <p className='body-6 mt-2 text-ink-muted'>{useCase.body}</p>
+          </div>
         </Reveal>
       ))}
     </ul>
@@ -144,6 +142,7 @@ export const PrivacyFacts = () => (
           <Link to='/privacy' className='btn btn-secondary button-sm mt-6'>
             Read the privacy page
           </Link>
+          <img src='/img/privacy.webp' alt='' width='900' height='720' loading='lazy' decoding='async' className='mt-8 w-full rounded-2xl' />
         </div>
         <dl className='grid gap-6 sm:grid-cols-2'>
           {PRIVACY_FACTS.map(([term, detail]) => (
@@ -186,15 +185,24 @@ export const ReceiveLink = () => (
           Not in the same room? Make a link, send it, and watch files arrive on your screen as they're sent.
         </p>
         <ReceiveLinkButton className='mt-8 max-w-xs' />
+        <ul className='mt-8 grid gap-4'>
+          {RECEIVE_POINTS.map(([title, body]) => (
+            <li key={title}>
+              <h3 className='title-4 text-ink'>{title}</h3>
+              <p className='body-6 mt-1 text-ink-muted'>{body}</p>
+            </li>
+          ))}
+        </ul>
       </div>
-      <ul className='grid gap-3'>
-        {RECEIVE_POINTS.map(([title, body]) => (
-          <li key={title} className='rounded-2xl bg-subtle p-5'>
-            <h3 className='title-3 text-ink'>{title}</h3>
-            <p className='body-6 mt-1 text-ink-muted'>{body}</p>
-          </li>
-        ))}
-      </ul>
+      <img
+        src='/img/receive.webp'
+        alt='Files from a phone on a train, a tablet in a café and a laptop at home arriving in an inbox on one laptop'
+        width='1000'
+        height='800'
+        loading='lazy'
+        decoding='async'
+        className='w-full rounded-2xl'
+      />
     </Reveal>
   </section>
 );

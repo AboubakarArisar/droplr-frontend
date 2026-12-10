@@ -241,3 +241,9 @@ html.dark .text-brand { color: #60a5fa; }
     cursor: not-allowed;
   }
 }
+
+/* Hero artwork fades out at the bottom and edges, so it melts into the page. */
+@utility hero-art {
+  mask-image: radial-gradient(ellipse 80% 75% at 50% 30%, #000 45%, transparent 90%);
+  opacity: 0.85;
+}
