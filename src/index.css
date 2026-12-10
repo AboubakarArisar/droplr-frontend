@@ -224,3 +224,20 @@ html.dark .text-brand { color: #60a5fa; }
 }
 .animate-drop-in { animation: drop-in 500ms var(--ease-brand) both, drop-glow 2s var(--ease-brand) 300ms both; }
 @keyframes sheet-up { from { transform: translateY(100%); } to { transform: none; } }
+
+/* Custom cursor (mouse and trackpad only): a soft rounded arrow in the brand blue with a white
+   edge, readable on dark and light. Links and buttons keep the hand, fields keep the I-beam. */
+@media (pointer: fine) {
+  html {
+    cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='26' viewBox='0 0 24 26'%3E%3Cpath d='M3.5 2.6C3.4 1.8 4.2 1.3 4.9 1.7L20.3 10.3C21.1 10.8 20.9 12 20 12.2L13.4 13.6C13 13.7 12.7 14 12.5 14.3L9.3 20.6C8.9 21.4 7.7 21.3 7.5 20.4Z' fill='%232563eb' stroke='white' stroke-width='1.6' stroke-linejoin='round'/%3E%3C/svg%3E") 4 2, auto;
+  }
+  a[href], button:not(:disabled), label[for], summary, select, [role="button"], input[type="checkbox"], input[type="radio"] {
+    cursor: pointer;
+  }
+  input:not([type="checkbox"]):not([type="radio"]):not([type="file"]), textarea, [contenteditable="true"] {
+    cursor: text;
+  }
+  :disabled {
+    cursor: not-allowed;
+  }
+}

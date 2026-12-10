@@ -13,6 +13,8 @@ import {
 } from "@phosphor-icons/react";
 import { PrimaryActions } from "./Hero";
 import { Reveal, TaglineReveal } from "./motion";
+import { FileTravel } from "./FileTravel";
+import { ReceiveLinkButton } from "../RoomEntry";
 
 const SectionHeading = ({ eyebrow, title, intro }) => (
   <div className='mx-auto max-w-[680px] text-center'>
@@ -76,6 +78,9 @@ export const HowItWorks = () => (
     <Reveal>
       <SectionHeading eyebrow='How it works' title='Three steps, no setup' />
     </Reveal>
+    <Reveal className='mx-auto mt-16 max-w-5xl rounded-3xl border border-edge bg-surface/80 p-4 backdrop-blur md:p-8'>
+      <FileTravel />
+    </Reveal>
     <ol className='mx-auto mt-16 grid max-w-6xl gap-4 md:grid-cols-3'>
       {STEPS.map((step, i) => (
         <Reveal as='li' key={step.title} className='rounded-2xl border border-edge bg-surface p-6'>
@@ -124,7 +129,7 @@ export const UseCases = () => (
 const PRIVACY_FACTS = [
   ["What we keep", "The file or note, its size, where it was dropped (or the room code) and when it expires."],
   ["For how long", "Until it expires, 20 minutes after sharing. If a deletion ever fails, a storage rule removes the file within a day."],
-  ["What we can't read", "Password files and everything in private rooms. They are encrypted on your device; we never see the password, the room key or the file name."],
+  ["What we can't read", "Password files, everything in private rooms and everything sent to a receive link. They are encrypted before they leave the sender's device; we never see the password, the key or the file name."],
   ["What we never collect", "Accounts, names, emails, analytics or ads. Public drops and open rooms are readable by our server, so use a password or private room for anything sensitive."],
 ];
 
@@ -163,6 +168,36 @@ const FAQS = [
   ["Who can see a room?", "A private room is open only to people with its QR code or link, because the key is part of the link. An open room is open to anyone who has its 6 character code."],
   ["Do I need an account?", "No. There are no accounts. Only the device that shared something can delete it."],
 ];
+
+// F12 on the landing page.
+const RECEIVE_POINTS = [
+  ["Send it anywhere", "Chat, email or a QR code. The sender needs no app, account or location."],
+  ["Only you can open it", "Files are encrypted on the sender's device for your browser's key."],
+  ["Gone after 20 minutes", "Each file is deleted 20 minutes after it arrives. The link lasts a day."],
+];
+
+export const ReceiveLink = () => (
+  <section id='receive' className='px-6 py-24'>
+    <Reveal className='mx-auto grid max-w-6xl items-center gap-10 rounded-3xl border border-edge bg-surface p-6 md:p-12 lg:grid-cols-[1.1fr_1fr]'>
+      <div>
+        <p className='caption-3 uppercase tracking-widest text-brand'>Receive link</p>
+        <h2 className='heading-4 mt-3 text-ink md:heading-3'>Get files from anyone, anywhere</h2>
+        <p className='body-4 mt-4 text-ink-muted'>
+          Not in the same room? Make a link, send it, and watch files arrive on your screen as they're sent.
+        </p>
+        <ReceiveLinkButton className='mt-8 max-w-xs' />
+      </div>
+      <ul className='grid gap-3'>
+        {RECEIVE_POINTS.map(([title, body]) => (
+          <li key={title} className='rounded-2xl bg-subtle p-5'>
+            <h3 className='title-3 text-ink'>{title}</h3>
+            <p className='body-6 mt-1 text-ink-muted'>{body}</p>
+          </li>
+        ))}
+      </ul>
+    </Reveal>
+  </section>
+);
 
 export const Faq = () => (
   <section id='faq' className='bg-subtle px-6 py-24'>

@@ -7,6 +7,7 @@ import { useInstall } from "../install";
 const LINKS = [
   { to: "/#how", label: "How it works" },
   { to: "/#use-cases", label: "Use cases" },
+  { to: "/#receive", label: "Receive" },
   { to: "/#faq", label: "FAQ" },
   { to: "/privacy", label: "Privacy" },
 ];
