@@ -1,12 +1,24 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import toast, { Toaster } from "react-hot-toast";
 import { config } from "../config";
+import * as api from "../api";
+import {
+  MIN_PASSWORD_LENGTH,
+  WrongPassword,
+  decryptFile,
+  deriveKey,
+  encryptFile,
+  generatePassword,
+  newSalt,
+} from "../crypto";
 
-const API_URL = config.apiUrl;
 const EXPIRY_TIME = config.expiryTime;
 const LOCATION_STORAGE_KEY = "droplr:last-location";
 const OWNER_TOKENS_KEY = "droplr:owner-tokens";
+const MIME_PATTERN = /^[\w.+-]+\/[\w.+-]+$/;
+// Same list the server blocks for public files; for encrypted files we can only warn after decrypting.
+const RISKY_EXTENSIONS = ["exe", "bat", "cmd", "sh", "msi", "apk", "scr", "js", "html", "htm", "svg"];
 
 // { [dropId]: { token, exp } }; only the device that shared a drop can delete it.
 const readOwnerTokens = () => {
@@ -24,10 +36,47 @@ const readOwnerTokens = () => {
 const writeOwnerTokens = (tokens) =>
   localStorage.setItem(OWNER_TOKENS_KEY, JSON.stringify(tokens));
 
+const saveOwnerToken = (id, token) =>
+  writeOwnerTokens({ ...readOwnerTokens(), [id]: { token, exp: Date.now() + EXPIRY_TIME } });
+
+const forgetOwnerToken = (id) => {
+  const { [id]: _removed, ...remaining } = readOwnerTokens();
+  writeOwnerTokens(remaining);
+};
+
+// API drop → the shape the cards below render.
+const toCard = (drop) => ({
+  _id: drop.id,
+  kind: drop.kind,
+  content: drop.text,
+  filename: drop.e2e ? "Encrypted file" : drop.name,
+  visibility: drop.e2e ? "private" : "public",
+  salt: drop.salt,
+  size: drop.size,
+  distance: drop.distance,
+  expiresAt: drop.expiresAt,
+  remainingTime: Math.max(0, drop.expiresAt - Date.now()),
+});
+
+const formatSize = (bytes) =>
+  bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`;
+
+const saveBlob = (blob, filename) => {
+  const objectUrl = URL.createObjectURL(blob);
+  const anchor = document.createElement("a");
+  anchor.href = objectUrl;
+  anchor.download = filename;
+  document.body.appendChild(anchor);
+  anchor.click();
+  document.body.removeChild(anchor);
+  setTimeout(() => URL.revokeObjectURL(objectUrl), 10_000);
+};
+
 export const Zone = () => {
   const [file, setFile] = useState(null);
   const [uploading, setUploading] = useState(false);
   const [progress, setProgress] = useState(0);
+  const [uploadStage, setUploadStage] = useState("");
   const [nearbyFiles, setNearbyFiles] = useState([]);
   const [nearbyTexts, setNearbyTexts] = useState([]);
   const [error, setError] = useState(null);
@@ -35,14 +84,16 @@ export const Zone = () => {
   const [downloadingFile, setDownloadingFile] = useState(null);
   const [textContent, setTextContent] = useState("");
   const [sharingText, setSharingText] = useState(false);
-  const [deletingText, setDeletingText] = useState(null);
+  const [deletingId, setDeletingId] = useState(null);
   const [isDragging, setIsDragging] = useState(false);
   const [visibility, setVisibility] = useState("public");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [showPasswordPrompt, setShowPasswordPrompt] = useState(false);
   const [downloadTarget, setDownloadTarget] = useState(null);
   const [downloadPassword, setDownloadPassword] = useState("");
   const [lastSyncedAt, setLastSyncedAt] = useState(null);
+  const uploadRef = useRef(null);
   const location = useLocation();
 
   const restoredLocation = (() => {
@@ -56,28 +107,17 @@ export const Zone = () => {
 
   const activeLocation = location.state || restoredLocation || {};
   const { latitude, longitude, accuracy } = activeLocation;
+  const loc = useMemo(
+    () => ({ lat: latitude, lng: longitude, acc: accuracy }),
+    [latitude, longitude, accuracy]
+  );
 
   useEffect(() => {
+    const tick = (cards) =>
+      cards.map((card) => ({ ...card, remainingTime: Math.max(0, card.expiresAt - Date.now()) }));
     const timer = setInterval(() => {
-      setNearbyFiles((prevFiles) =>
-        prevFiles.map((currentFile) => ({
-          ...currentFile,
-          remainingTime: Math.max(
-            0,
-            EXPIRY_TIME - (Date.now() - new Date(currentFile.createdAt).getTime())
-          ),
-        }))
-      );
-
-      setNearbyTexts((prevTexts) =>
-        prevTexts.map((currentText) => ({
-          ...currentText,
-          remainingTime: Math.max(
-            0,
-            EXPIRY_TIME - (Date.now() - new Date(currentText.createdAt).getTime())
-          ),
-        }))
-      );
+      setNearbyFiles(tick);
+      setNearbyTexts(tick);
     }, 1000);
 
     return () => clearInterval(timer);
@@ -105,165 +145,99 @@ export const Zone = () => {
     })}`;
   };
 
-  const fetchNearbyFiles = useCallback(async (silent = false) => {
-    if (!silent) {
-      setLoadingFiles(true);
-    }
+  const fetchDrops = useCallback(async (silent = false) => {
+    if (!silent) setLoadingFiles(true);
 
     try {
-      const url = new URL(`${API_URL}/files/nearby`);
-      url.searchParams.append("latitude", latitude);
-      url.searchParams.append("longitude", longitude);
-
-      if (accuracy) {
-        url.searchParams.append("accuracy", accuracy);
-      }
-
-      const response = await fetch(url);
-      const data = await response.json();
-
-      if (data.success) {
-        const filesWithTime = data.data.map((currentFile) => ({
-          ...currentFile,
-          remainingTime: Math.max(
-            0,
-            EXPIRY_TIME - (Date.now() - new Date(currentFile.createdAt).getTime())
-          ),
-        }));
-
-        setNearbyFiles(filesWithTime);
-        setLastSyncedAt(new Date());
-
-        if (!silent) {
-          setError(null);
-        }
-      } else {
-        setError("Failed to fetch nearby files");
-      }
+      const cards = (await api.listDrops(loc)).map(toCard);
+      setNearbyFiles(cards.filter((card) => card.kind === "file"));
+      setNearbyTexts(cards.filter((card) => card.kind === "text"));
+      setLastSyncedAt(new Date());
+      if (!silent) setError(null);
     } catch (err) {
-      setError("Error fetching nearby files");
+      setError("Couldn't load nearby shares");
       console.error(err);
     } finally {
-      if (!silent) {
-        setLoadingFiles(false);
-      }
+      if (!silent) setLoadingFiles(false);
     }
-  }, [accuracy, latitude, longitude]);
-
-  const fetchNearbyTexts = useCallback(async (silent = false) => {
-    if (!silent) {
-      setLoadingFiles(true);
-    }
-
-    try {
-      const url = new URL(`${API_URL}/texts/nearby`);
-      url.searchParams.append("latitude", latitude);
-      url.searchParams.append("longitude", longitude);
-
-      if (accuracy) {
-        url.searchParams.append("accuracy", accuracy);
-      }
-
-      const response = await fetch(url);
-      const data = await response.json();
-
-      if (data.success) {
-        const textsWithTime = data.data.map((currentText) => ({
-          ...currentText,
-          remainingTime: Math.max(
-            0,
-            EXPIRY_TIME - (Date.now() - new Date(currentText.createdAt).getTime())
-          ),
-        }));
-
-        setNearbyTexts(textsWithTime);
-        setLastSyncedAt(new Date());
-
-        if (!silent) {
-          setError(null);
-        }
-      } else {
-        setError("Failed to fetch nearby text");
-      }
-    } catch (err) {
-      setError("Error fetching nearby text");
-      console.error(err);
-    } finally {
-      if (!silent) {
-        setLoadingFiles(false);
-      }
-    }
-  }, [accuracy, latitude, longitude]);
+  }, [loc]);
 
   useEffect(() => {
-    if (latitude && longitude) {
-      fetchNearbyFiles();
-      fetchNearbyTexts();
-    }
-  }, [fetchNearbyFiles, fetchNearbyTexts, latitude, longitude]);
+    if (latitude && longitude) fetchDrops();
+  }, [fetchDrops, latitude, longitude]);
 
   useEffect(() => {
     if (!latitude || !longitude) return;
 
-    const refreshTimer = setInterval(() => {
-      fetchNearbyFiles(true);
-      fetchNearbyTexts(true);
-    }, 15000);
-
+    const refreshTimer = setInterval(() => fetchDrops(true), 15000);
     return () => clearInterval(refreshTimer);
-  }, [fetchNearbyFiles, fetchNearbyTexts, latitude, longitude]);
+  }, [fetchDrops, latitude, longitude]);
 
   const handleUpload = async () => {
     if (!file || !latitude || !longitude) return;
 
-    if (file.size > 104857600) {
-      toast.error("Please upload a file smaller than 100MB");
+    if (file.size > config.maxFileSize - 64 * 1024) {
+      toast.error("Please upload a file smaller than 100 MB");
       return;
     }
 
-    if (visibility === "private" && password.trim().length < 4) {
-      toast.error("Private files need a password with at least 4 characters");
+    const isPrivate = visibility === "private";
+    if (isPrivate && password.length < MIN_PASSWORD_LENGTH) {
+      toast.error(`Private files need a password of at least ${MIN_PASSWORD_LENGTH} characters`);
       return;
     }
 
     setUploading(true);
     setProgress(0);
     setError(null);
-
-    const formData = new FormData();
-    formData.append("file", file);
-    formData.append("latitude", latitude);
-    formData.append("longitude", longitude);
-    formData.append("visibility", visibility);
-
-    if (visibility === "private" && password) {
-      formData.append("password", password);
-    }
+    let created = null;
 
     try {
-      const response = await fetch(`${API_URL}/files/upload`, {
-        method: "POST",
-        body: formData,
-      });
-      const data = await response.json();
+      let body = file;
+      let contentType = MIME_PATTERN.test(file.type) ? file.type : "application/octet-stream";
+      let meta = { name: file.name, mime: contentType, size: file.size };
 
-      if (data.success) {
-        setProgress(100);
-        setFile(null);
-        setPassword("");
-        setVisibility("public");
-        toast.success("File dropped into the zone");
-        fetchNearbyFiles();
-      } else {
-        setError(data.message || "Upload failed");
+      if (isPrivate) {
+        setUploadStage("Encrypting on your device");
+        const salt = newSalt();
+        const key = await deriveKey(password, salt);
+        body = await encryptFile(key, { name: file.name, mime: contentType }, await file.arrayBuffer());
+        contentType = "application/octet-stream";
+        meta = { e2e: "password", salt, size: body.byteLength };
       }
+
+      created = await api.createFile(loc, meta);
+      saveOwnerToken(created.drop.id, created.ownerToken);
+
+      setUploadStage("Uploading");
+      uploadRef.current = api.putWithProgress(created.uploadUrl, body, contentType, setProgress);
+      await uploadRef.current.promise;
+      await api.confirmFile(created.drop.id, loc, created.ownerToken);
+
+      setProgress(100);
+      setFile(null);
+      setPassword("");
+      setShowPassword(false);
+      setVisibility("public");
+      toast.success(isPrivate ? "Encrypted file dropped into the zone" : "File dropped into the zone");
+      fetchDrops();
     } catch (err) {
-      setError("Error uploading file");
+      if (created) {
+        // Clean up the half-finished drop now instead of waiting for it to expire.
+        api.deleteDrop(created.drop.id, loc, created.ownerToken).catch(() => {});
+        forgetOwnerToken(created.drop.id);
+      }
+      if (err.name === "AbortError") toast("Upload cancelled");
+      else setError(err.message || "Upload failed");
       console.error(err);
     } finally {
+      uploadRef.current = null;
       setUploading(false);
+      setUploadStage("");
     }
   };
+
+  const handleCancelUpload = () => uploadRef.current?.abort();
 
   const handleShareText = async () => {
     const trimmedText = textContent.trim();
@@ -279,62 +253,34 @@ export const Zone = () => {
     setError(null);
 
     try {
-      const response = await fetch(`${API_URL}/texts`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          content: trimmedText,
-          latitude,
-          longitude,
-        }),
-      });
-      const data = await response.json();
-
-      if (data.success) {
-        writeOwnerTokens({
-          ...readOwnerTokens(),
-          [data.data._id]: { token: data.ownerToken, exp: Date.now() + EXPIRY_TIME },
-        });
-        setTextContent("");
-        toast.success("Text shared into the zone");
-        fetchNearbyTexts();
-      } else {
-        setError(data.message || "Text share failed");
-      }
+      const { drop, ownerToken } = await api.createText(loc, trimmedText);
+      saveOwnerToken(drop.id, ownerToken);
+      setTextContent("");
+      toast.success("Text shared into the zone");
+      fetchDrops();
     } catch (err) {
-      setError("Error sharing text");
+      setError(err.message || "Text share failed");
       console.error(err);
     } finally {
       setSharingText(false);
     }
   };
 
-  const handleDeleteText = async (textId) => {
-    setDeletingText(textId);
+  const handleDelete = async (id) => {
+    setDeletingId(id);
     setError(null);
 
     try {
-      const response = await fetch(`${API_URL}/texts/${textId}`, {
-        method: "DELETE",
-        headers: { "X-Owner-Token": readOwnerTokens()[textId]?.token || "" },
-      });
-      const data = await response.json();
-
-      if (data.success) {
-        const { [textId]: _removed, ...remaining } = readOwnerTokens();
-        writeOwnerTokens(remaining);
-        setNearbyTexts((prevTexts) =>
-          prevTexts.filter((currentText) => currentText._id !== textId)
-        );
-        toast.success("Text deleted");
-      } else {
-        setError(data.message || "Text delete failed");
-      }
+      await api.deleteDrop(id, loc, readOwnerTokens()[id]?.token);
+      forgetOwnerToken(id);
+      setNearbyTexts((cards) => cards.filter((card) => card._id !== id));
+      setNearbyFiles((cards) => cards.filter((card) => card._id !== id));
+      toast.success("Deleted for everyone");
     } catch (err) {
-      setError("Error deleting text");
+      setError(err.message || "Delete failed");
       console.error(err);
     } finally {
-      setDeletingText(null);
+      setDeletingId(null);
     }
   };
 
@@ -346,25 +292,13 @@ export const Zone = () => {
       return;
     }
 
-    await directDownload(currentFile.fileUrl, currentFile.filename);
-  };
-
-  const directDownload = async (fileUrl, filename) => {
+    setDownloadingFile(currentFile._id);
+    setError(null);
     try {
-      setDownloadingFile(filename);
-      const response = await fetch(fileUrl);
-      const blob = await response.blob();
-      const objectUrl = window.URL.createObjectURL(blob);
-      const anchor = document.createElement("a");
-
-      anchor.href = objectUrl;
-      anchor.download = filename;
-      document.body.appendChild(anchor);
-      anchor.click();
-      window.URL.revokeObjectURL(objectUrl);
-      document.body.removeChild(anchor);
+      // The link is an attachment, so the browser downloads it without leaving the page.
+      window.location.href = await api.downloadUrl(currentFile._id, loc);
     } catch (err) {
-      setError("Error downloading file");
+      setError(err.message || "Error downloading file");
       console.error(err);
     } finally {
       setDownloadingFile(null);
@@ -374,28 +308,30 @@ export const Zone = () => {
   const handlePrivateDownload = async () => {
     if (!downloadTarget) return;
 
-    setDownloadingFile(downloadTarget.filename);
+    setDownloadingFile(downloadTarget._id);
     setShowPasswordPrompt(false);
     setError(null);
 
     try {
-      const response = await fetch(
-        `${API_URL}/files/download/${downloadTarget._id}`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ password: downloadPassword }),
-        }
-      );
-      const data = await response.json();
-
-      if (data.success && data.data && data.data.fileUrl) {
-        await directDownload(data.data.fileUrl, data.data.filename);
-      } else {
-        setError(data.message || "Download failed");
+      const url = await api.downloadUrl(downloadTarget._id, loc);
+      const [key, encrypted] = await Promise.all([
+        deriveKey(downloadPassword, downloadTarget.salt),
+        fetch(url).then((r) => {
+          if (!r.ok) throw new Error("Download failed");
+          return r.arrayBuffer();
+        }),
+      ]);
+      const { header, content } = await decryptFile(key, encrypted);
+      const extension = header.name.split(".").pop().toLowerCase();
+      if (
+        RISKY_EXTENSIONS.includes(extension) &&
+        !window.confirm(`"${header.name}" could run code on your device. Only open it if you trust the sender. Save it?`)
+      ) {
+        return;
       }
+      saveBlob(new Blob([content], { type: header.mime }), header.name);
     } catch (err) {
-      setError("Error downloading file");
+      setError(err instanceof WrongPassword ? "Wrong password" : err.message || "Error downloading file");
       console.error(err);
     } finally {
       setDownloadingFile(null);
@@ -514,10 +450,10 @@ export const Zone = () => {
                 Public files download instantly
               </span>
               <span className='rounded-full bg-slate-100 px-3 py-1.5'>
-                Private files need a password
+                Private files are end-to-end encrypted
               </span>
               <span className='rounded-full bg-slate-100 px-3 py-1.5'>
-                Text can be deleted anytime
+                Only you can delete what you share
               </span>
             </div>
           </div>
@@ -590,8 +526,8 @@ export const Zone = () => {
                   onChange={(e) => setVisibility(e.target.value)}
                   disabled={uploading}
                 >
-                  <option value='public'>Public</option>
-                  <option value='private'>Private</option>
+                  <option value='public'>Public: anyone nearby can download</option>
+                  <option value='private'>Private: password, end-to-end encrypted</option>
                 </select>
               </div>
 
@@ -600,14 +536,32 @@ export const Zone = () => {
                   <label className='text-sm font-semibold text-slate-700'>
                     Password
                   </label>
-                  <input
-                    type='password'
-                    className='w-full rounded-xl border border-[color:var(--line)] bg-white px-4 py-3 shadow-sm outline-none transition focus:ring-2 focus:ring-blue-400'
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    placeholder='At least 4 characters'
-                    disabled={uploading}
-                  />
+                  <div className='flex gap-2'>
+                    <input
+                      type={showPassword ? "text" : "password"}
+                      className='w-full rounded-xl border border-[color:var(--line)] bg-white px-4 py-3 font-mono shadow-sm outline-none transition focus:ring-2 focus:ring-blue-400'
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      placeholder={`At least ${MIN_PASSWORD_LENGTH} characters`}
+                      autoComplete='new-password'
+                      disabled={uploading}
+                    />
+                    <button
+                      type='button'
+                      onClick={() => {
+                        setPassword(generatePassword());
+                        setShowPassword(true);
+                      }}
+                      disabled={uploading}
+                      className='shrink-0 rounded-xl bg-slate-100 px-4 py-3 text-sm font-semibold text-slate-700 transition hover:bg-slate-200'
+                    >
+                      Generate
+                    </button>
+                  </div>
+                  <p className='text-xs leading-5 text-slate-500'>
+                    Your file is encrypted on this device before upload, so not even Droplr can open it.
+                    Share the password in person. It can't be recovered if lost.
+                  </p>
                 </div>
               )}
             </div>
@@ -616,9 +570,18 @@ export const Zone = () => {
               <div className='mt-6 space-y-3 rounded-xl border border-blue-200 bg-blue-50 p-4'>
                 <div className='flex items-center justify-between text-sm'>
                   <span className='font-semibold text-slate-800'>
-                    Uploading your file
+                    {uploadStage || "Uploading"}
                   </span>
-                  <span className='font-bold text-blue-700'>{progress}%</span>
+                  <span className='flex items-center gap-3'>
+                    <span className='font-bold text-blue-700'>{progress}%</span>
+                    <button
+                      type='button'
+                      onClick={handleCancelUpload}
+                      className='rounded-lg bg-white px-3 py-1 text-xs font-semibold text-slate-700 shadow-sm hover:bg-slate-100'
+                    >
+                      Cancel
+                    </button>
+                  </span>
                 </div>
                 <div className='h-3 w-full overflow-hidden rounded-full bg-blue-100'>
                   <div
@@ -744,10 +707,7 @@ export const Zone = () => {
               </div>
               <div className='flex items-center gap-2'>
                 <button
-                  onClick={() => {
-                    fetchNearbyFiles();
-                    fetchNearbyTexts();
-                  }}
+                  onClick={() => fetchDrops()}
                   disabled={loadingFiles}
                   className={`rounded-2xl px-4 py-3 text-sm font-semibold transition ${
                     loadingFiles
@@ -787,15 +747,15 @@ export const Zone = () => {
 
                       {readOwnerTokens()[currentText._id] && (
                       <button
-                        onClick={() => handleDeleteText(currentText._id)}
-                        disabled={deletingText === currentText._id}
+                        onClick={() => handleDelete(currentText._id)}
+                        disabled={deletingId === currentText._id}
                         className={`inline-flex items-center justify-center rounded-2xl px-4 py-3 text-sm font-semibold transition-all ${
-                          deletingText === currentText._id
+                          deletingId === currentText._id
                             ? "cursor-wait bg-slate-200 text-slate-500"
                             : "bg-red-50 text-red-700 hover:bg-red-100"
                         }`}
                       >
-                        {deletingText === currentText._id ? "Deleting..." : "Delete"}
+                        {deletingId === currentText._id ? "Deleting..." : "Delete"}
                       </button>
                       )}
                     </div>
@@ -887,7 +847,9 @@ export const Zone = () => {
                                   : "bg-green-100 text-green-800"
                               }`}
                             >
-                              {currentFile.visibility}
+                              {currentFile.visibility === "private"
+                                ? "🔒 End-to-end encrypted"
+                                : "Visible to anyone nearby"}
                             </span>
                           </div>
                           <div className='mt-3 flex flex-wrap items-center gap-2 text-sm'>
@@ -897,28 +859,42 @@ export const Zone = () => {
                             <span className='rounded-full bg-slate-100 px-3 py-1 text-slate-600'>
                               {formatDistance(currentFile.distance)}
                             </span>
+                            <span className='rounded-full bg-slate-100 px-3 py-1 text-slate-600'>
+                              {formatSize(currentFile.size)}
+                            </span>
                           </div>
                         </div>
                       </div>
 
+                      <div className='flex gap-2'>
                       <button
                         onClick={() => handleDownload(currentFile)}
                         disabled={
-                          downloadingFile === currentFile.filename ||
+                          downloadingFile === currentFile._id ||
                           currentFile.remainingTime <= 0
                         }
                         className={`inline-flex items-center justify-center rounded-2xl px-4 py-3 font-semibold transition-all ${
-                          downloadingFile === currentFile.filename
+                          downloadingFile === currentFile._id
                             ? "cursor-wait bg-slate-200 text-slate-500"
                             : currentFile.remainingTime <= 0
                             ? "cursor-not-allowed bg-slate-200 text-slate-500"
                             : "bg-blue-600 text-white shadow-sm hover:translate-y-[-1px] hover:bg-blue-700"
                         }`}
                       >
-                        {downloadingFile === currentFile.filename
+                        {downloadingFile === currentFile._id
                           ? "Downloading..."
                           : "Download"}
                       </button>
+                      {readOwnerTokens()[currentFile._id] && (
+                        <button
+                          onClick={() => handleDelete(currentFile._id)}
+                          disabled={deletingId === currentFile._id}
+                          className='inline-flex items-center justify-center rounded-2xl bg-red-50 px-4 py-3 font-semibold text-red-700 transition hover:bg-red-100'
+                        >
+                          {deletingId === currentFile._id ? "Deleting..." : "Delete now"}
+                        </button>
+                      )}
+                      </div>
                     </div>
                   </div>
                 ))}
@@ -956,13 +932,11 @@ export const Zone = () => {
                   d='M12 17a2 2 0 002-2v-2a2 2 0 00-4 0v2a2 2 0 002 2zm6-2V9a6 6 0 10-12 0v6a2 2 0 002 2h8a2 2 0 002-2z'
                 />
               </svg>
-              Private File
+              Encrypted file
             </h3>
             <p className='mb-4 text-sm text-slate-500'>
-              Enter the password to download{" "}
-              <span className='font-semibold text-slate-800'>
-                {downloadTarget?.filename}
-              </span>
+              Enter the password from the sender. The file is decrypted on this device; its name
+              appears once it's unlocked.
             </p>
             <input
               type='password'
