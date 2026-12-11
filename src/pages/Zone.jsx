@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import toast, { Toaster } from "react-hot-toast";
-import { ArrowClockwiseIcon, ExportIcon, LockKeyIcon, MegaphoneIcon, PlusIcon, WarningCircleIcon, WifiSlashIcon, XIcon } from "@phosphor-icons/react";
+import { ArrowClockwiseIcon, BellSimpleIcon, CheckCircleIcon, ExportIcon, LockKeyIcon, MegaphoneIcon, PlusIcon, WarningCircleIcon, WifiSlashIcon, XIcon } from "@phosphor-icons/react";
 import { config } from "../config";
 import * as api from "../api";
 import { ask } from "../confirm";
@@ -30,6 +30,13 @@ import { DropCard } from "./zone/DropCard";
 import { Composer } from "./zone/Composer";
 import { Preview } from "./zone/Preview";
 import { handOff, takeShared } from "../shareInbox";
+
+/** One look for every toast: an icon tile in the toast's colour, the message, and a close button. */
+const TOAST_LOOK = {
+  success: { Icon: CheckCircleIcon, tone: "bg-green-500/15 text-green-600 dark:text-green-400" },
+  error: { Icon: WarningCircleIcon, tone: "bg-red-500/15 text-red-600 dark:text-red-400" },
+  blank: { Icon: BellSimpleIcon, tone: "bg-brand-soft text-brand" },
+};
 
 const EXPIRY_TIME = config.expiryTime;
 const LOCATION_STORAGE_KEY = "droplr:last-location";
@@ -752,14 +759,27 @@ export const Zone = ({ room = null, header = null, onRoomInfo, host = false, hos
   };
 
   const toaster = (
-    <Toaster
-      position='bottom-center'
-      toastOptions={{
-        className: "body-5",
-        style: { background: "var(--surface)", color: "var(--ink)", border: "1px solid var(--edge)", borderRadius: "12px" },
+    <Toaster position='bottom-center' containerStyle={{ bottom: 96 }} toastOptions={{ duration: 3500, error: { duration: 5000 } }}>
+      {(t) => {
+        const { Icon, tone } = TOAST_LOOK[t.type] || TOAST_LOOK.blank;
+        return (
+          <div
+            className={`flex w-[min(24rem,calc(100vw-2rem))] items-center gap-3 rounded-2xl border border-edge bg-surface/90 p-2.5 pr-2 shadow-xl backdrop-blur-md ${
+              t.visible ? "animate-toast-in" : "animate-toast-out"
+            }`}
+            {...t.ariaProps}
+          >
+            <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${tone}`}>
+              <Icon size={18} weight='bold' aria-hidden='true' />
+            </span>
+            <p className='body-6 min-w-0 flex-1 text-ink'>{t.message}</p>
+            <button type='button' onClick={() => toast.dismiss(t.id)} aria-label='Dismiss' className='btn h-8 w-8 shrink-0 px-0 py-0 text-ink-muted hover:bg-raised hover:text-ink'>
+              <XIcon size={14} weight='bold' aria-hidden='true' />
+            </button>
+          </div>
+        );
       }}
-      containerStyle={{ bottom: 96 }}
-    />
+    </Toaster>
   );
 
   // F12 AC-4: the sender's page is the composer and nothing else.
