@@ -3,7 +3,10 @@ import { streamUrl } from "./api";
 
 const BACKOFF_MS = [1000, 2000, 5000, 10000]; // F04 AC-5
 const POLL_MS = 15000;
-const PING_MS = 30000;
+const PING_MS = 20000;
+// A phone that changes network or sleeps can leave a socket that looks open but is dead, so the
+// page says "Live" and nothing arrives. No pong this long after a ping means: drop it, reconnect.
+const PONG_TIMEOUT_MS = 8000;
 const RETRY_WHILE_POLLING_MS = 60000; // so a short outage doesn't leave everyone polling for good
 
 /**
@@ -28,7 +31,20 @@ export function useDropStream(where, enabled, { onEvent, onSync }) {
     let stopped = false;
     let attempt = 0;
     let failures = 0;
+    let pongTimer;
     const sync = () => handlers.current.onSync();
+
+    const ping = () => {
+      if (ws?.readyState !== WebSocket.OPEN || pongTimer) return;
+      ws.send("ping");
+      pongTimer = setTimeout(() => {
+        pongTimer = undefined;
+        const dead = ws;
+        dead.onclose = dead.onmessage = null; // a dead socket's close event can take minutes
+        dead.close();
+        connect(); // its onopen re-syncs, so anything missed shows up
+      }, PONG_TIMEOUT_MS);
+    };
 
     const connect = () => {
       if (!pollTimer) setStatus("connecting");
@@ -44,6 +60,8 @@ export function useDropStream(where, enabled, { onEvent, onSync }) {
         sync(); // catch anything that happened while we weren't connected
       };
       ws.onmessage = (event) => {
+        clearTimeout(pongTimer); // any message proves the socket is alive
+        pongTimer = undefined;
         if (event.data !== "pong") handlers.current.onEvent(JSON.parse(event.data));
       };
       ws.onclose = () => {
@@ -58,9 +76,15 @@ export function useDropStream(where, enabled, { onEvent, onSync }) {
       };
     };
 
-    const onVisible = () => document.visibilityState === "visible" && sync();
-    const pingTimer = setInterval(() => ws?.readyState === WebSocket.OPEN && ws.send("ping"), PING_MS);
+    // Back on screen or back online: re-sync, and check the socket right away instead of in 20 s.
+    const onVisible = () => {
+      if (document.visibilityState !== "visible") return;
+      sync();
+      ping();
+    };
+    const pingTimer = setInterval(ping, PING_MS);
     document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("online", onVisible);
     connect();
 
     return () => {
@@ -68,7 +92,9 @@ export function useDropStream(where, enabled, { onEvent, onSync }) {
       clearTimeout(retryTimer);
       clearInterval(pollTimer);
       clearInterval(pingTimer);
+      clearTimeout(pongTimer);
       document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("online", onVisible);
       ws?.close();
     };
   }, [where, enabled]);
