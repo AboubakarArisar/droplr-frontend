@@ -7,7 +7,7 @@ import { saveInboxKey } from "../keystore";
 import { BusyLabel } from "./Spinner";
 
 
-export const ReceiveLinkButton = ({ className = "" }) => {
+export const ReceiveLinkButton = ({ className = "", compact = false }) => {
   const navigate = useNavigate();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
@@ -27,6 +27,33 @@ export const ReceiveLinkButton = ({ className = "" }) => {
     }
   };
 
+  const errorLine = error && (
+    <p role='alert' className='caption-2 mt-2 text-red-600 dark:text-red-400'>
+      {error}
+    </p>
+  );
+
+  // One row for the share screen: what it is on the left, the button on the right.
+  if (compact) {
+    return (
+      <div className={className}>
+        <div className='flex items-center gap-3'>
+          <span className='flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-brand-soft text-brand'>
+            <TrayArrowDownIcon size={20} weight='bold' aria-hidden='true' />
+          </span>
+          <div className='min-w-0 flex-1'>
+            <p className='title-5 text-ink'>Receive from anywhere</p>
+            <p className='caption-5 text-ink-muted'>A private link only you can open.</p>
+          </div>
+          <button type='button' onClick={create} disabled={busy} className='btn btn-secondary button-sm shrink-0'>
+            <BusyLabel busy={busy} idle='Get link'>Making</BusyLabel>
+          </button>
+        </div>
+        {errorLine}
+      </div>
+    );
+  }
+
   return (
     <div className={className}>
       <button type='button' onClick={create} disabled={busy} className='btn btn-secondary button-md w-full'>
@@ -35,11 +62,7 @@ export const ReceiveLinkButton = ({ className = "" }) => {
         </BusyLabel>
       </button>
       <p className='caption-5 mt-2 text-center text-ink-muted'>Anyone, anywhere, can send you files with it. Only you can open them.</p>
-      {error && (
-        <p role='alert' className='caption-2 mt-2 text-red-600 dark:text-red-400'>
-          {error}
-        </p>
-      )}
+      {errorLine}
     </div>
   );
 };

@@ -813,37 +813,41 @@ export const Zone = ({ room = null, header = null, onRoomInfo, host = false, hos
 
       <div className='grid gap-6 lg:grid-cols-[360px_1fr] lg:items-start'>
         <aside className='grid gap-4 lg:sticky lg:top-24'>
-          <section className='flex items-center gap-4 rounded-3xl border border-edge bg-surface p-4 lg:flex-col lg:items-stretch lg:p-6'>
-            <Radar drops={drops} room={room} className='w-28 shrink-0 sm:w-36 lg:mx-auto lg:w-full lg:max-w-[260px]' />
-            <div className='min-w-0'>
-              {!room && <h1 className='heading-6 text-ink'>Share nearby</h1>}
-              <p className='caption-1 mt-1 flex items-center gap-2 text-ink-muted'>
-                <span className={`h-2 w-2 rounded-full ${status.dot} ${streamStatus === "live" ? "animate-pulse" : ""}`} aria-hidden='true' />
-                {status.label}
-              </p>
-              <p className='body-5 mt-2 text-ink'>
-                {files} {files === 1 ? "file" : "files"} · {notes} {notes === 1 ? "note" : "notes"}
-              </p>
-              <p className='caption-5 mt-1 text-ink-muted'>
-                {inbox ? "Only you can open what arrives here." : room ? "Everyone in this room sees what is shared here." : "Distances are real, directions are not."}
-              </p>
+          {/* One card: a slim live strip on top, the composer under it (desktop), so sharing needs no scroll. */}
+          <section className='rounded-3xl border border-edge bg-surface'>
+            <div className='flex items-center gap-4 p-4 lg:px-5'>
+              <Radar drops={drops} room={room} className='w-20 shrink-0 sm:w-24' />
+              <div className='min-w-0'>
+                {!room && <h1 className='heading-6 text-ink'>Share nearby</h1>}
+                <p className='caption-1 mt-1 flex items-center gap-2 text-ink-muted'>
+                  <span className={`h-2 w-2 rounded-full ${status.dot} ${streamStatus === "live" ? "animate-pulse" : ""}`} aria-hidden='true' />
+                  {status.label}
+                </p>
+                <p className='body-5 mt-2 text-ink'>
+                  {files} {files === 1 ? "file" : "files"} · {notes} {notes === 1 ? "note" : "notes"}
+                </p>
+                <p className='caption-5 mt-1 text-ink-muted'>
+                  {inbox ? "Only you can open what arrives here." : room ? "Everyone in this room sees what is shared here." : "Distances are real, directions are not."}
+                </p>
+              </div>
             </div>
+            {canPost && (
+              <div role='region' aria-labelledby='composer-title' className='hidden border-t border-edge p-5 lg:block'>
+                <h2 id='composer-title' className='sr-only'>
+                  Share something
+                </h2>
+                <Composer idPrefix='desk' {...composerProps} />
+              </div>
+            )}
           </section>
 
-          {canPost ? (
-            <section aria-labelledby='composer-title' className='hidden rounded-3xl border border-edge bg-surface p-6 lg:block'>
-              <h2 id='composer-title' className='heading-6 mb-4 text-ink'>
-                Share something
-              </h2>
-              <Composer idPrefix='desk' {...composerProps} />
-            </section>
-          ) : receiver ? null : (
+          {canPost || receiver ? null : (
             <p className='body-6 flex items-start gap-3 rounded-3xl border border-edge bg-surface p-5 text-ink-muted'>
               <MegaphoneIcon size={20} weight='bold' aria-hidden='true' className='shrink-0 text-brand' />
               Only the host can post in this room. You can still open and download everything here.
             </p>
           )}
-          {!room && <ReceiveLinkButton className='rounded-3xl border border-edge bg-surface p-5' />}
+          {!room && <ReceiveLinkButton compact className='rounded-3xl border border-edge bg-surface p-4' />}
         </aside>
 
         <section aria-labelledby='feed-title' aria-live='polite'>
